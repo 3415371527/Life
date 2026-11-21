@@ -479,6 +479,15 @@
 
 - **结果**：`cargo test` **153 测试全绿**（149 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · 注意力/LSTM/Boids/编辑距离 四复刻（第四十四步）
+
+1. **注意力机制**：`src/attention.rs`——scaled dot-product attention（softmax(QKᵀ/√d)V）。测试：权重归一化、聚焦匹配 key。
+2. **LSTM**：`src/lstm.rs`——四门控 + 细胞状态 + 数值梯度训练。测试：前向确定性、学习预测序列。
+3. **Boids**：`src/boids.rs`——分离+对齐+聚合三规则。测试：速度对齐、位置聚合。（红队修复：聚合权重太弱致飞散。）
+4. **编辑距离 + LCS**：`src/edit_distance.rs`——Levenshtein DP + 最长公共子序列。测试：经典例子、边界。
+
+- **结果**：`cargo test` **163 测试全绿**（159 单元 + 4 集成，无警告）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，
