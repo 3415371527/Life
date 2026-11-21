@@ -7,7 +7,7 @@
 //!   "低效价下探索过"的经历，则更保守（降级稳态）——`recall` 进生产链路，不是死日志。
 //! 思想 / 审美 后置；"可遗传"待 evolve 的自复制/谱系。
 
-use crate::aesthetics::Aesthetics;
+use crate::aesthetics::{Aesthetics, Experience};
 use crate::generative::GenerativeModel;
 use crate::memory::{Episode, Memory};
 use crate::soma::{Action, EAT_GAIN, EXPLORE_COST};
@@ -36,6 +36,14 @@ pub enum Goal {
     Explore,
     /// 紧急恢复：深度亏空，优先进食恢复。
     Recover,
+}
+
+/// 探索选择：审美在"新颖 vs 风险"前沿上选出的探索强度。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExploreChoice {
+    pub novelty: f64,
+    pub risk: f64,
+    pub energy_cost: f64,
 }
 
 /// 脑子：内部目标由体感有状态派生（带滞后 + 承诺记忆 + 记忆调制 + 前瞻预测 + 审美塑形探索）。
@@ -168,6 +176,27 @@ impl Mind {
                 p1.partial_cmp(&p2).unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(a, _)| *a)
+            .unwrap()
+    }
+
+    /// 审美塑形探索：在"新颖 vs 风险"前沿（越新越危险越耗能）上用审美评分选探索强度。
+    /// 冒险者选高新颖高风险的探索，谨慎者选低新颖低风险的探索。
+    pub fn choose_explore(&self) -> ExploreChoice {
+        let options = [
+            ExploreChoice { novelty: 0.2, risk: 0.1, energy_cost: 5.0 },
+            ExploreChoice { novelty: 0.5, risk: 0.5, energy_cost: 20.0 },
+            ExploreChoice { novelty: 0.9, risk: 0.9, energy_cost: 40.0 },
+        ];
+        *options
+            .iter()
+            .max_by(|a, b| {
+                self.aesthetics
+                    .judge(&Experience { novelty: a.novelty, risk: a.risk })
+                    .partial_cmp(
+                        &self.aesthetics.judge(&Experience { novelty: b.novelty, risk: b.risk }),
+                    )
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .unwrap()
     }
 
@@ -328,6 +357,16 @@ mod tests {
         assert_eq!(m.act_by_inference(-30.0), Action::Eat);
         // 盈余（+30）→ 探索（预测 +10，最接近稳态）。
         assert_eq!(m.act_by_inference(30.0), Action::Explore);
+    }
+
+    /// 审美塑形探索选择：冒险者（λ=0.3）选高新颖，谨慎者（λ=2）选低新颖。
+    #[test]
+    fn aesthetics_shapes_explore_choice() {
+        let adv = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(0.3));
+        assert_eq!(adv.choose_explore().novelty, 0.9);
+
+        let caut = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        assert_eq!(caut.choose_explore().novelty, 0.2);
     }
 
     /// 深度亏空（从稳态）进入恢复。

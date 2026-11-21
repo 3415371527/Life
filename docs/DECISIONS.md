@@ -288,3 +288,10 @@
 - **锁定的性质**：`active_inference_chooses_action_minimizing_predicted_error`（亏空 -30 → 吃；盈余 +30 → 探索）。
 - **结果**：`cargo test` **68/68 绿**（0.89s）。FEP 从"预测驱动动作"升级到"模型驱动动作选择"——
   生成模型不仅前瞻预测，还直接选动作，完整主动推理闭环。
+
+## 2026-11-21 · 审美集成进探索（第二十四步 · 深化）
+
+- **实现**：`Mind::choose_explore()` + `ExploreChoice`——在"新颖 vs 风险"前沿（越新越危险越耗能）上
+  用审美评分选探索强度；冒险者选高新颖高风险，谨慎者选低新颖低风险。
+- **锁定的性质**：`aesthetics_shapes_explore_choice`（λ=0.3 → novelty 0.9；λ=2 → novelty 0.2）。
+- **结果**：`cargo test` **69/69 绿**（0.88s）。审美从"是否探索"（下界）升级到"多强地探索"（强度选择）。
