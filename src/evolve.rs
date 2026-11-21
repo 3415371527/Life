@@ -381,7 +381,53 @@ impl MapElites {
 /// 环境：食物供给（越低越难生存）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Environment {
+    /// 食物供给（越低越难）。
     pub food_supply: f64,
+    /// 捕食压力（越高越难，额外能量消耗）。
+    pub predation: f64,
+    /// 温度压力（越高越难，额外能量消耗）。
+    pub temperature: f64,
+}
+
+impl Environment {
+    /// 简单单维环境（捕食/温度 = 0）。
+    pub fn easy(food_supply: f64) -> Self {
+        Self {
+            food_supply,
+            predation: 0.0,
+            temperature: 0.0,
+        }
+    }
+
+    /// 综合环境压力：捕食 + 温度转成额外代谢衰减。
+    pub fn pressure(&self) -> f64 {
+        self.predation * 0.5 + self.temperature * 0.3
+    }
+
+    /// 综合难度：食物稀缺（负号）+ 捕食 + 温度（缩放后同量纲），越高越难。
+    pub fn difficulty(&self) -> f64 {
+        -self.food_supply + self.predation * 200.0 + self.temperature * 200.0
+    }
+}
+
+/// 多维环境适应度 = 存活 tick 数（环境压力转成额外代谢衰减）。
+pub fn fitness_env(genome: &Genome, env: &Environment, max_ticks: u64) -> u64 {
+    let pheno = genome.develop();
+    let mut soma = Soma::new(50.0);
+    soma.modulate_instinct(pheno.instinct_threshold);
+    let mut ledger = funded_ledger(env.food_supply);
+    let effective_decay = pheno.metabolism_decay + env.pressure();
+
+    let mut ticks = 0;
+    for _ in 0..max_ticks {
+        if soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        soma.metabolize(Action::Rest, effective_decay, &mut tap);
+        ticks += 1;
+    }
+    ticks
 }
 
 /// POET（配对开放式开拓者）：环境-解配对协同演化。
@@ -402,17 +448,16 @@ impl Poet {
         self.pairs.len()
     }
 
-    /// 最难的已解环境（最小 food_supply，越小越难）。
+    /// 最难的已解环境（综合难度，越高越难）。
     pub fn hardest_solved(&self) -> f64 {
         self.pairs
             .iter()
-            .map(|(env, _)| env.food_supply)
-            .fold(f64::INFINITY, f64::min)
+            .map(|(env, _)| env.difficulty())
+            .fold(f64::NEG_INFINITY, f64::max)
     }
 
-    /// 一步协同演化：每个配对产生变异环境（更难/更易）+ 变异解，保留解能在环境存活的配对。
-    /// - 更难环境（食物 -delta）：解需更高效才能存活 → 驱动解变强。
-    /// - 更易环境（食物 +delta）：保留多样性/回退空间。
+    /// 一步协同演化：每个配对产生变异环境（多维更难/更易）+ 变异解，保留解能在环境存活的配对。
+    /// 环境在**三个维度**（食物/捕食/温度）上同时变难或变易，解需适应多维压力。
     pub fn step(
         &mut self,
         seed: u64,
@@ -426,20 +471,30 @@ impl Poet {
         for &(env, sol) in &self.pairs {
             for _ in 0..n_offspring {
                 let child_sol = sol.mutate(&mut rng, mutation_delta);
-                let harder = (env.food_supply - env_delta).max(0.0);
-                if fitness(&child_sol, harder, 300) > min_survival {
-                    new_pairs.push((Environment { food_supply: harder }, child_sol));
+                // 更难：食物减 + 捕食/温度增。
+                let harder = Environment {
+                    food_supply: (env.food_supply - env_delta).max(0.0),
+                    predation: env.predation + env_delta * 0.05,
+                    temperature: env.temperature + env_delta * 0.05,
+                };
+                if fitness_env(&child_sol, &harder, 300) > min_survival {
+                    new_pairs.push((harder, child_sol));
                 }
-                let easier = env.food_supply + env_delta;
-                if fitness(&child_sol, easier, 300) > min_survival {
-                    new_pairs.push((Environment { food_supply: easier }, child_sol));
+                // 更易：食物增 + 捕食/温度减（保留多样性/回退）。
+                let easier = Environment {
+                    food_supply: env.food_supply + env_delta,
+                    predation: (env.predation - env_delta * 0.05).max(0.0),
+                    temperature: (env.temperature - env_delta * 0.05).max(0.0),
+                };
+                if fitness_env(&child_sol, &easier, 300) > min_survival {
+                    new_pairs.push((easier, child_sol));
                 }
             }
         }
-        // 保留若干配对（按食物升序 = 更难在前）。
+        // 保留若干配对（按难度降序 = 更难在前）。
         new_pairs.sort_by(|a, b| {
-            a.0.food_supply
-                .partial_cmp(&b.0.food_supply)
+            b.0.difficulty()
+                .partial_cmp(&a.0.difficulty())
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         new_pairs.truncate(20);
@@ -618,18 +673,18 @@ mod tests {
         assert_eq!(me.fitness_at((1, 10)), Some(90));
     }
 
-    /// POET：环境-解协同演化——环境变难（食物减少），解变强（能扛更少食物）。
+    /// POET：多维环境-解协同演化——综合难度上升（食物减 + 捕食/温度增），解变强。
     #[test]
     fn poet_coevolves_harder_environments() {
-        let mut poet = Poet::new(Environment { food_supply: 200.0 }, Genome::new(2.0, 20.0));
+        let mut poet = Poet::new(Environment::easy(200.0), Genome::new(2.0, 20.0));
         let initial = poet.hardest_solved();
         for i in 0..30 {
             poet.step(1000 + i, 4, 10.0, 0.5, 50);
         }
         let final_hardest = poet.hardest_solved();
         assert!(
-            final_hardest < initial,
-            "环境应变难（食物减少）：{} -> {}",
+            final_hardest > initial,
+            "环境应变难（综合难度上升）：{} -> {}",
             initial,
             final_hardest
         );

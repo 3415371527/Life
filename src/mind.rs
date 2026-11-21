@@ -10,7 +10,7 @@
 use crate::aesthetics::{Aesthetics, Experience};
 use crate::generative::GenerativeModel;
 use crate::memory::{Episode, Memory};
-use crate::soma::{Action, EAT_GAIN, EXPLORE_COST};
+use crate::soma::{Action, EAT_GAIN};
 
 /// 探索下界：探索目标下，效价低于此才放弃探索。
 pub const EXPLORE_VALENCE_FLOOR: f64 = -20.0;
@@ -20,6 +20,9 @@ pub const RECOVER_VALENCE_FLOOR: f64 = -40.0;
 pub const HOMEOSTASIS_HYSTERESIS_HIGH: f64 = 10.0;
 /// 恢复上界（滞后带）：恢复目标只有在效价升破此值才回升稳态。
 pub const RECOVER_HYSTERESIS_HIGH: f64 = -30.0;
+/// 认识论价值尺度：让"好奇度 × 新颖性"能与务实成本（探索消耗）同量纲竞争。
+/// 标定：好奇者(λ=0.3)探索消耗 40/新颖 0.9 → 需 SCALE>57.7 才探索；谨慎者(λ=2)消耗 5/新颖 0.2 → 需 SCALE<75.8 才不探索。
+pub const EPISTEMIC_SCALE: f64 = 65.0;
 
 /// 体感信号（体→脑通路产物）：效价 = 能量偏离稳态的符号量。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -118,7 +121,7 @@ impl Mind {
 
         // 学习（变分推理）：上一 tick 的预测误差 → 更新生成模型。
         if let (Some(last_v), Some(last_trend)) = (self.last_valence, self.last_trend) {
-            self.generative.learn(last_v, last_trend, v, 0.001);
+            self.generative.learn(last_v, last_trend, v, 0.0001);
         }
 
         // 预测：学到的生成模型（默认 inertia=1, action_gain=1 = 固定外推 v+trend）。
@@ -162,11 +165,13 @@ impl Mind {
 
     /// 主动推理（FEP 动作选择）：用生成模型预测每个候选动作的下一效价，
     /// 选"预测效价最接近稳态（0）"的动作——最小化期望自由能，不是查表策略。
+    /// 探索效应用审美选择的强度（与实际 metabolize 消耗一致）。
     pub fn act_by_inference(&self, current_valence: f64) -> Action {
+        let explore_cost = self.choose_explore().energy_cost;
         let options = [
             (Action::Eat, EAT_GAIN),
             (Action::Rest, 0.0),
-            (Action::Explore, -EXPLORE_COST),
+            (Action::Explore, -explore_cost),
         ];
         options
             .iter()
@@ -195,6 +200,43 @@ impl Mind {
                     .partial_cmp(
                         &self.aesthetics.judge(&Experience { novelty: b.novelty, risk: b.risk }),
                     )
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .unwrap()
+    }
+
+    /// 期望自由能 G(action) = 务实成本（预测效价偏离稳态）− 好奇度 × 认识论价值（新颖性）。
+    /// FEP 的完整形态：脑既求稳（务实）又求新（认识），平衡由好奇度（= 1/(1+风险厌恶)）决定。
+    /// 探索效应用审美选择的强度（与实际 metabolize 消耗一致）。
+    pub fn expected_free_energy(&self, valence: f64, action: Action) -> f64 {
+        let explore_choice = self.choose_explore();
+        let effect = match action {
+            Action::Eat => EAT_GAIN,
+            Action::Rest => 0.0,
+            Action::Explore => -explore_choice.energy_cost,
+        };
+        // 务实成本：预测效价偏离稳态（0）的幅度。
+        let pragmatic = self.generative.predict(valence, effect).abs();
+        // 认识论价值：只有探索带来新颖信息（审美选择的新颖度）。
+        let epistemic = if action == Action::Explore {
+            explore_choice.novelty
+        } else {
+            0.0
+        };
+        // 好奇度：风险厌恶越低越好奇（认识论价值权重越高）。
+        let curiosity = 1.0 / (1.0 + self.aesthetics.risk_aversion);
+        pragmatic - curiosity * epistemic * EPISTEMIC_SCALE
+    }
+
+    /// 完整主动推理：选期望自由能最低的动作——平衡"稳态务实"与"新颖认识"。
+    /// 好奇的脑子在稳态附近仍探索（求新），谨慎的脑子休息（求稳）。
+    pub fn act_by_free_energy(&self, valence: f64) -> Action {
+        [Action::Eat, Action::Rest, Action::Explore]
+            .iter()
+            .copied()
+            .min_by(|a, b| {
+                self.expected_free_energy(valence, *a)
+                    .partial_cmp(&self.expected_free_energy(valence, *b))
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
             .unwrap()
@@ -367,6 +409,22 @@ mod tests {
 
         let caut = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
         assert_eq!(caut.choose_explore().novelty, 0.2);
+    }
+
+    /// 完整期望自由能（务实+认识）：亏空仍吃（务实主导），稳态附近好奇者探索、谨慎者休息。
+    #[test]
+    fn free_energy_balances_homeostasis_and_novelty() {
+        // 好奇的脑子（λ=0.3）：稳态（0）也探索（求新）。
+        let curious = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(0.3));
+        assert_eq!(curious.act_by_free_energy(0.0), Action::Explore);
+
+        // 谨慎的脑子（λ=2）：稳态（0）休息（求稳）。
+        let cautious = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        assert_eq!(cautious.act_by_free_energy(0.0), Action::Rest);
+
+        // 两者在深度亏空都吃（务实价值压过认识论价值）。
+        assert_eq!(curious.act_by_free_energy(-60.0), Action::Eat);
+        assert_eq!(cautious.act_by_free_energy(-60.0), Action::Eat);
     }
 
     /// 深度亏空（从稳态）进入恢复。

@@ -56,6 +56,8 @@ pub struct Soma {
     /// 脑对本能的调制：濒死自保阈值，钳在 `[0, STARVATION_INSTINCT_THRESHOLD]`。
     /// 脑可压低（延迟自保），不可删（下限钳 0）。
     instinct_threshold: f64,
+    /// 探索能量消耗（默认 EXPLORE_COST，可被审美选择塑形——探索强度越高越耗能）。
+    explore_cost: f64,
 }
 
 impl Soma {
@@ -67,6 +69,7 @@ impl Soma {
             age: 0,
             alive: energy > DEATH_THRESHOLD,
             instinct_threshold: STARVATION_INSTINCT_THRESHOLD,
+            explore_cost: EXPLORE_COST,
         }
     }
 
@@ -84,6 +87,16 @@ impl Soma {
 
     pub fn instinct_threshold(&self) -> f64 {
         self.instinct_threshold
+    }
+
+    /// 探索能量消耗（供测试/观测）。
+    pub fn explore_cost(&self) -> f64 {
+        self.explore_cost
+    }
+
+    /// 设定探索能量消耗（审美塑形：探索强度越高越耗能）。负值视为 0。
+    pub fn set_explore_cost(&mut self, cost: f64) {
+        self.explore_cost = cost.max(0.0);
     }
 
     /// 脑调制本能阈值：只能把自保阈值钳到 `[0, 默认阈值]`，**不能删**。
@@ -121,7 +134,7 @@ impl Soma {
                 self.energy = (self.energy + eaten).min(MAX_ENERGY);
             }
             Action::Rest => {}
-            Action::Explore => self.energy -= EXPLORE_COST,
+            Action::Explore => self.energy -= self.explore_cost,
         }
 
         self.energy -= decay;
@@ -246,6 +259,17 @@ mod tests {
             s.metabolize(Action::Rest, 40.0, &mut tap);
         }
         assert!(s.is_dead());
+    }
+
+    /// 探索消耗可塑形：set_explore_cost 改变 Explore 的实际能量消耗（非固定 EXPLORE_COST）。
+    #[test]
+    fn explore_cost_is_plastic() {
+        let mut s = Soma::new(100.0);
+        s.set_explore_cost(40.0);
+        let mut ledger = test_funded(0.0);
+        // 探索消耗 40（而非默认 20），衰减 0。
+        s.metabolize(Action::Explore, 0.0, &mut ledger.tap());
+        assert_eq!(s.energy(), 60.0);
     }
 
     /// 衰老死亡：即使能量充足、无衰减，年龄超 MAX_AGE 也必死（age 非装饰）。

@@ -156,6 +156,12 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
             self.act.act(self.mind.goal(), &signal)
         };
 
+        // 审美塑形探索：探索时，探索能量消耗由审美选择的强度决定（非固定 EXPLORE_COST）。
+        if brain_action == Action::Explore {
+            let choice = self.mind.choose_explore();
+            self.soma.set_explore_cost(choice.energy_cost);
+        }
+
         // 3. 代谢更新：本能门在 metabolize 内部强制（不可删），返回实际生效动作。
         //    进食从外部食物账本取食（无免费能量）。
         let effective = self.soma.metabolize(brain_action, self.metabolism_decay, food);
@@ -174,6 +180,7 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aesthetics::Aesthetics;
     use crate::ledger::test_funded;
 
     /// 闸二 · 体→脑通路存在：扰动代谢 → 动作按预测变（亏空吃、盈余探索）。
@@ -320,26 +327,49 @@ mod tests {
         assert_eq!(c.mind.memory_len(), 10);
     }
 
-    /// 主动推理路径：use_inference=true 时，organism 用模型选动作，仍能稳态调控（穿越设定点）。
+    /// 主动推理路径：use_inference=true 时，organism 用模型选动作，仍能稳态调控（存活 + 能量收敛设定点附近）。
     #[test]
     fn active_inference_path_regulates() {
         let mut c = Coupling::new(40.0);
         c.use_inference = true;
         let mut ledger = test_funded(10_000.0);
-        let mut saw_below = false;
-        let mut saw_above = false;
         for _ in 0..200 {
             let mut tap = ledger.tap();
             c.step(&mut tap);
-            let e = c.soma.energy();
-            if e < HOMEOSTATIC_SETPOINT {
-                saw_below = true;
-            }
-            if e > HOMEOSTATIC_SETPOINT {
-                saw_above = true;
+            if c.soma.is_dead() {
+                break;
             }
         }
         assert!(!c.soma.is_dead(), "主动推理应能存活");
-        assert!(saw_below && saw_above, "主动推理应稳态调控（穿越设定点）");
+        // 稳态调控：能量收敛到设定点附近（|效价| ≤ 30）。
+        let valence = c.soma.energy() - HOMEOSTATIC_SETPOINT;
+        assert!(
+            valence.abs() <= 30.0,
+            "主动推理应把能量调到设定点附近，实际效价 {}",
+            valence
+        );
+    }
+
+    /// 审美塑形探索接进 metabolize：探索时 soma 的探索消耗 = 审美选择的强度（非固定 EXPLORE_COST）。
+    #[test]
+    fn explore_cost_wired_from_aesthetics() {
+        // 谨慎者（λ=2）：低强度探索（energy_cost 5），探索下界 20（需效价 > 20）。
+        let mut caut = Coupling::new(130.0); // 效价 30 > 20 → 探索
+        caut = caut.with_goal(Goal::Explore);
+        caut.mind = caut.mind.with_aesthetics(Aesthetics::new(2.0));
+
+        let mut ledger = test_funded(1000.0);
+        let (_, act) = caut.step(&mut ledger.tap());
+        assert_eq!(act, Action::Explore);
+        // 探索能量消耗被设为谨慎者的低强度（5），而非默认 EXPLORE_COST（20）。
+        assert_eq!(caut.soma.explore_cost(), 5.0);
+
+        // 冒险者（λ=0.3）：高强度探索（energy_cost 40），探索下界 -14（效价 30 > -14 → 探索）。
+        let mut adv = Coupling::new(130.0);
+        adv = adv.with_goal(Goal::Explore);
+        adv.mind = adv.mind.with_aesthetics(Aesthetics::new(0.3));
+        let mut ledger2 = test_funded(1000.0);
+        adv.step(&mut ledger2.tap());
+        assert_eq!(adv.soma.explore_cost(), 40.0);
     }
 }

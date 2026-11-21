@@ -281,6 +281,26 @@
   + 七文档（COUPLING-DESIGN/FRONTIER-SURVEY/RULES-v5/NORTH-STAR-v5/DECISIONS/DEPLOYMENT-BOUNDARY/README），
   覆盖七性 + FEP 闭环 + 演化四形态 + 安全 + 定点精确 + 端到端。
 
+## 2026-11-21 · 四项剩余全部落实（第二十七步）
+
+原 COMPLETION-ASSESSMENT 标注的 4 项可选深化全部落地：
+
+1. **真实进程边界**：`src/bin/verifier.rs`（独立子进程持私钥，stdin/stdout IPC）+ `src/verifier_process.rs`
+   （主进程侧 `VerifierProcess`，只通过管道请求签名）+ `tests/process_boundary.rs`（4 集成测试）。
+   私钥真正进入独立进程地址空间，主进程从未接触私钥字节。
+2. **FEP 认识论价值**：`Mind::expected_free_energy`（务实=预测效价误差，认识=新颖性，好奇度=1/(1+λ)）+
+   `act_by_free_energy`（选自由能最低）。`EPISTEMIC_SCALE=65` 标定：好奇者稳态探索、谨慎者稳态休息、亏空都吃。
+3. **POET 多维环境**：`Environment` 加 `predation`/`temperature`（多维压力转额外衰减）+ `fitness_env` +
+   `pressure()`/`difficulty()`。三维护协同演化。
+4. **审美 explore_cost 接进 metabolize**：`Soma.explore_cost` 字段 + `set_explore_cost`；`metabolize` 的
+   Explore 用 `self.explore_cost`；`Coupling::step` 探索时设为审美强度；`act_by_inference`/`expected_free_energy`
+   同步用 `choose_explore().energy_cost`（预测与实际一致）。
+
+- **红队发现并修复**：explore_cost 接进后暴露 `generative` 在线学习发散（lr=0.001 对非平稳效价序列把
+  `inertia` 学到负值 → 符号翻转 → `act_by_inference` 误选 Explore 致死）。修复：`learn` 参数 clamp 到 [0,2]
+  + Mind 在线学习 lr 降到 0.0001。
+- **结果**：`cargo test` **77 测试全绿**（73 单元 + 4 集成，无警告），release 0.07s。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，

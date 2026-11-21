@@ -16,6 +16,7 @@ pub mod mind;
 pub mod coupling;
 pub mod ledger;
 pub mod verifier;
+pub mod verifier_process;
 pub mod memory;
 pub mod evolve;
 pub mod aesthetics;

@@ -39,8 +39,9 @@ impl GenerativeModel {
     /// 学习（变分推理）：用预测误差做 delta 规则更新（梯度下降，最小化平方误差）。
     pub fn learn(&mut self, current_valence: f64, action_effect: f64, actual_next: f64, lr: f64) {
         let err = self.prediction_error(current_valence, action_effect, actual_next);
-        self.inertia += lr * err * current_valence;
-        self.action_gain += lr * err * action_effect;
+        // delta 规则更新 + 参数 clamp：防止非平稳序列下发散（inertia 变负导致符号翻转）。
+        self.inertia = (self.inertia + lr * err * current_valence).clamp(0.0, 2.0);
+        self.action_gain = (self.action_gain + lr * err * action_effect).clamp(0.0, 2.0);
     }
 }
 

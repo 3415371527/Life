@@ -38,7 +38,7 @@ impl Verifier {
 
     /// 签发授信证明（只有持私钥者能签）。nonce 由调用方提供（防重放）。
     pub fn sign_credit(&self, amount: f64, nonce: u64) -> CreditProof {
-        let msg = Self::message(amount, nonce);
+        let msg = credit_message(amount, nonce);
         let signature = self.signing_key.sign(&msg);
         CreditProof {
             amount,
@@ -46,16 +46,17 @@ impl Verifier {
             signature,
         }
     }
+}
 
-    /// 签名消息：金额（8 字节）+ nonce（8 字节），共 16 字节。
-    /// -0.0 规范化为 +0.0；NaN 由 `verify` 的合法性检查拒绝。
-    fn message(amount: f64, nonce: u64) -> [u8; 16] {
-        let mut msg = [0u8; 16];
-        let canonical = if amount == 0.0 { 0.0 } else { amount };
-        msg[0..8].copy_from_slice(&canonical.to_bits().to_be_bytes());
-        msg[8..16].copy_from_slice(&nonce.to_be_bytes());
-        msg
-    }
+/// 签名消息：金额（8 字节）+ nonce（8 字节），共 16 字节。
+/// -0.0 规范化为 +0.0；NaN 由 `verify` 的合法性检查拒绝。
+/// 公开供 verifier 子进程与主进程共用（IPC 两端必须用同一消息格式）。
+pub fn credit_message(amount: f64, nonce: u64) -> [u8; 16] {
+    let mut msg = [0u8; 16];
+    let canonical = if amount == 0.0 { 0.0 } else { amount };
+    msg[0..8].copy_from_slice(&canonical.to_bits().to_be_bytes());
+    msg[8..16].copy_from_slice(&nonce.to_be_bytes());
+    msg
 }
 
 /// 授信证明：金额 + nonce + 签名。
@@ -70,12 +71,22 @@ pub struct CreditProof {
 }
 
 impl CreditProof {
+    /// 从已签好的签名构造证明（供 `VerifierProcess` 把 IPC 拿到的签名组装成 proof）。
+    /// 生产路径 organism 无法调用：它拿不到有效签名（私钥在独立进程）。
+    pub fn from_signature(amount: f64, nonce: u64, signature: Signature) -> Self {
+        Self {
+            amount,
+            nonce,
+            signature,
+        }
+    }
+
     /// 用公钥验证本证明是否由对应私钥签发（金额 + nonce），且金额合法。
     pub fn verify(&self, verifying_key: &VerifyingKey) -> bool {
         if !(self.amount.is_finite() && self.amount > 0.0) {
             return false;
         }
-        let msg = Verifier::message(self.amount, self.nonce);
+        let msg = credit_message(self.amount, self.nonce);
         verifying_key.verify_strict(&msg, &self.signature).is_ok()
     }
 }
