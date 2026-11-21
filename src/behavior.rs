@@ -204,6 +204,16 @@ impl BehaviorArchive {
             .fold(f64::INFINITY, f64::min)
     }
 
+    /// 在线训练一步（转发给行为网络）：POET 演化时学习"基因 → 可观测行为"的映射。
+    pub fn train_step(&mut self, genome: &Genome, target: [f64; 2], lr: f64) {
+        self.net.train_step(genome, target, lr);
+    }
+
+    /// 行为网络的预测误差（MSE）对给定 (genome, target)。
+    pub fn mse(&self, genome: &Genome, target: [f64; 2]) -> f64 {
+        self.net.mse(genome, target)
+    }
+
     /// 某行为 niche 的最优 fitness。
     pub fn fitness_at(&self, niche: (i64, i64)) -> Option<u64> {
         self.cells.get(&niche).map(|(_, f)| *f)

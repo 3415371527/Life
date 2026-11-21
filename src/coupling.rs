@@ -86,6 +86,9 @@ pub struct Coupling<S: SomaToMind = HomeostaticSense, M: MindToSoma = Homeostati
     /// 是否用主动推理（模型驱动动作，System 2）替代策略查表（System 1）。
     /// 默认 false = 策略；true = `mind.act_by_inference` 选动作。
     pub use_inference: bool,
+    /// 是否用完整 FEP（System 3）：`mind.act_by_free_energy` 选动作——
+    /// 务实价值 + 认识论价值 + 元认知 + 认识论觅食，完整自由能最小化。优先于 use_inference。
+    pub use_full_fep: bool,
     /// 每 tick 代谢衰减（会饿）：即使不动也持续掉能量。
     pub metabolism_decay: f64,
     /// 感知噪声幅度：organism 感知的是带噪声的体感（0 = 无噪声，精确感知）。
@@ -103,6 +106,7 @@ impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
             ablate_soma_to_mind: false,
             ablate_mind_to_soma: false,
             use_inference: false,
+            use_full_fep: false,
             metabolism_decay: 1.0,
             sense_noise: 0.0,
         }
@@ -159,6 +163,9 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
         //    - use_inference（System 2）：主动推理，模型选动作（最小化预测误差）。
         let brain_action = if self.ablate_mind_to_soma {
             Action::Rest
+        } else if self.use_full_fep {
+            // 完整 FEP（System 3）：务实+认识+元认知+认识论觅食，用去噪后验均值。
+            self.mind.act_by_free_energy(self.mind.perceived_valence())
         } else if self.use_inference {
             // 主动推理用去噪后的感知（后验均值），而非带噪声的原始体感。
             self.mind.act_by_inference(self.mind.perceived_valence())
@@ -402,6 +409,30 @@ mod tests {
         assert!(
             valence.abs() <= 40.0,
             "带噪声感知仍应稳态调控，实际效价 {}",
+            valence
+        );
+    }
+
+    /// 完整 FEP 模式：act_by_free_energy（务实+认识+元认知+认识论觅食）驱动 organism，仍能稳态调控。
+    /// 用平衡审美（λ=1）：无限好奇（λ=0）会因高探索强度（40）过度探索耗竭（认识论觅食的诚实涌现）。
+    #[test]
+    fn full_fep_path_regulates() {
+        let mut c = Coupling::new(40.0);
+        c.use_full_fep = true;
+        c.mind = c.mind.with_aesthetics(Aesthetics::new(1.0));
+        let mut ledger = test_funded(10_000.0);
+        for _ in 0..300 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            if c.soma.is_dead() {
+                break;
+            }
+        }
+        assert!(!c.soma.is_dead(), "完整 FEP 应存活");
+        let valence = c.soma.energy() - HOMEOSTATIC_SETPOINT;
+        assert!(
+            valence.abs() <= 40.0,
+            "完整 FEP 应稳态调控，实际效价 {}",
             valence
         );
     }

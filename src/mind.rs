@@ -251,9 +251,9 @@ impl Mind {
         };
         // 务实成本：预测效价偏离稳态（0）的幅度。
         let pragmatic = self.generative.predict(valence, effect).abs();
-        // 认识论价值：探索带来新颖信息，且信息增益随感知不确定性放大（认识论觅食：
-        // 不确定时探索价值更高——探索能降低不确定性）。
-        let epistemic = if action == Action::Explore {
+        // 认识论价值：探索带来新颖信息，且信息增益随感知不确定性放大（认识论觅食）。
+        // 能量安全门：只有盈余（valence ≥ 0）才考虑探索——生存优先，饿的时候务实主导。
+        let epistemic = if action == Action::Explore && valence >= 0.0 {
             explore_choice.novelty * (1.0 + self.perceptual_uncertainty() * INFO_GAIN_SCALE)
         } else {
             0.0

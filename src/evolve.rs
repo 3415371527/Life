@@ -431,6 +431,29 @@ pub fn fitness_env(genome: &Genome, env: &Environment, max_ticks: u64) -> u64 {
     ticks
 }
 
+/// 从真实模拟测量可观测行为（存活比例 + 进食比例），归一化到 [0,1]。
+/// 供行为网络**端到端训练**（学习"基因 → 可观测行为"的映射），POET 演化时在线训练行为表征。
+pub fn measure_behavior(genome: &Genome, food_supply: f64, max_ticks: u64) -> [f64; 2] {
+    let pheno = genome.develop();
+    let mut soma = Soma::new(50.0);
+    soma.modulate_instinct(pheno.instinct_threshold);
+    let mut ledger = funded_ledger(food_supply);
+    let mut survival = 0.0;
+    let mut eat = 0.0;
+    for _ in 0..max_ticks {
+        if soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        let act = soma.metabolize(Action::Rest, pheno.metabolism_decay, &mut tap);
+        if act == Action::Eat {
+            eat += 1.0;
+        }
+        survival += 1.0;
+    }
+    [survival / max_ticks as f64, eat / max_ticks as f64]
+}
+
 /// POET（配对开放式开拓者）：环境-解配对协同演化。
 /// 环境不断变难（食物减），解不断变强（能扛更少食物）——开放式演化"永不停歇"的核心机制。
 /// 解的行为多样性由**神经网络行为表征**（`BehaviorArchive`）追踪——多样性在行为空间，非基因空间。
@@ -439,6 +462,8 @@ pub struct Poet {
     pairs: Vec<(Environment, Genome)>,
     /// 行为空间存档：把存活解归档到行为 niche，追踪解的**行为多样性**。
     behavior: BehaviorArchive,
+    /// 是否在线训练行为网络（用演化中产生的解-行为对学习"基因→行为"映射）。
+    pub train_behavior: bool,
 }
 
 impl Poet {
@@ -448,6 +473,7 @@ impl Poet {
         Self {
             pairs: vec![(env, sol)],
             behavior,
+            train_behavior: false,
         }
     }
 
@@ -458,6 +484,16 @@ impl Poet {
     /// 行为空间 niche 数（解的**行为多样性**，由神经网络行为表征度量）。
     pub fn behavior_niches(&self) -> usize {
         self.behavior.len()
+    }
+
+    /// 当前环境-解配对（观测/测试用）。
+    pub fn pairs(&self) -> &[(Environment, Genome)] {
+        &self.pairs
+    }
+
+    /// 行为网络对 (genome, target) 的预测误差（MSE），供观测在线训练效果。
+    pub fn behavior_mse(&self, genome: &Genome, target: [f64; 2]) -> f64 {
+        self.behavior.mse(genome, target)
     }
 
     /// 最难的已解环境（综合难度，越高越难）。
@@ -494,6 +530,11 @@ impl Poet {
                 if harder_fit > min_survival {
                     new_pairs.push((harder, child_sol));
                     self.behavior.archive(child_sol, harder_fit);
+                    // 在线训练：用演化中产生的解-行为对学习"基因→行为"映射。
+                    if self.train_behavior {
+                        let target = measure_behavior(&child_sol, harder.food_supply, 300);
+                        self.behavior.train_step(&child_sol, target, 0.05);
+                    }
                 }
                 // 更易：食物增 + 捕食/温度减（保留多样性/回退）。
                 let easier = Environment {
@@ -505,6 +546,10 @@ impl Poet {
                 if easier_fit > min_survival {
                     new_pairs.push((easier, child_sol));
                     self.behavior.archive(child_sol, easier_fit);
+                    if self.train_behavior {
+                        let target = measure_behavior(&child_sol, easier.food_supply, 300);
+                        self.behavior.train_step(&child_sol, target, 0.05);
+                    }
                 }
             }
         }
@@ -756,6 +801,42 @@ mod tests {
             poet.behavior_niches() > 1,
             "POET 应追踪行为多样性（多 niche），实际 {}",
             poet.behavior_niches()
+        );
+    }
+
+    /// 行为网络在线训练接入 POET：演化时学习"基因→行为"映射，对固定样本的误差下降。
+    #[test]
+    fn poet_trains_behavior_net_online() {
+        let mut poet = Poet::new(Environment::easy(200.0), Genome::new(2.0, 20.0));
+        // 先演化 10 代（不训练）产生固定样本集。
+        for i in 0..10 {
+            poet.step(3000 + i, 4, 10.0, 0.5, 50);
+        }
+        let fixed_pairs: Vec<(Environment, Genome)> = poet.pairs().to_vec();
+        let avg_mse = |poet: &Poet| -> f64 {
+            let mut total = 0.0;
+            let mut n = 0;
+            for (env, sol) in &fixed_pairs {
+                let target = measure_behavior(sol, env.food_supply, 300);
+                total += poet.behavior_mse(sol, target);
+                n += 1;
+            }
+            total / n as f64
+        };
+
+        let before = avg_mse(&poet);
+        // 开启在线训练，再演化 10 代。
+        poet.train_behavior = true;
+        for i in 10..20 {
+            poet.step(3000 + i, 4, 10.0, 0.5, 50);
+        }
+        let after = avg_mse(&poet);
+
+        assert!(
+            after < before,
+            "在线训练应降低误差：{} -> {}",
+            before,
+            after
         );
     }
 }

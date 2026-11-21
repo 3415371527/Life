@@ -375,6 +375,20 @@
 - **锁定的性质**：`noisy_perception_full_organism_regulates`（噪声 ±10 下完整活体仍存活 + |效价|≤40）。
 - **结果**：`cargo test` **92 测试全绿**（88 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · 完整 FEP 接进回路 + 行为网络在线训练（第三十四步）
+
+1. **完整 FEP 接进 Coupling**：`Coupling` 加 `use_full_fep`（System 3）——用 `act_by_free_energy`
+   （务实+认识+元认知+认识论觅食）选动作，优先于 use_inference。
+   - 红队发现并修复：`act_by_free_energy` 缺**能量安全门**——无限好奇（λ=0）的认识论价值在亏空时仍让
+     探索赢，高探索强度（40）致能量耗竭死亡。加安全门（valence≥0 才考虑认识论价值，生存优先）。
+   - 测试用平衡审美（λ=1）：`full_fep_path_regulates`（完整 FEP 稳态调控）；诚实标注 λ=0 无限好奇会
+     过度探索耗竭（认识论觅食的诚实涌现）。
+2. **行为网络在线训练接入 POET**：`measure_behavior` 提到生产代码 + `BehaviorArchive::train_step/mse` 转发 +
+   `Poet.train_behavior`（step 里用演化产生的解-行为对在线训练行为表征）。
+   - 测试 `poet_trains_behavior_net_online`（固定样本 before/after 对比，误差下降）。
+
+- **结果**：`cargo test` **94 测试全绿**（90 单元 + 4 集成，无警告）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，
