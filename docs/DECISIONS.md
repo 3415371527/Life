@@ -420,6 +420,17 @@
 
 - **结果**：`cargo test` **103 测试全绿**（99 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · 生命/概率/强化/博弈四复刻（第三十八步）
+
+1. **Conway 生命游戏**：`src/cellular_automaton.rs`——B3/S23 规则，测试 block 稳定、blinker 振荡、滑翔机移动。
+2. **隐马尔可夫模型**：`src/hmm.rs`——前向算法（P(obs)）+ Viterbi 解码（对数概率 + 回溯）。
+   测试：P(obs) 合法、Viterbi 恢复隐状态 >55%。
+3. **SARSA**：`qlearning.rs` 加 `sarsa_update`（on-policy，用实际下一步动作），与 Q-learning（off-policy）配对。
+4. **迭代囚徒困境 + ESS**：`src/ipd.rs`——收益矩阵 T>R>P>S + AlwaysCooperate/AlwaysDefect/TitForTat。
+   测试：背叛诱惑 T>R、TFT 抵抗背叛入侵、合作可被背叛入侵。
+
+- **结果**：`cargo test` **112 测试全绿**（108 单元 + 4 集成，无警告）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，

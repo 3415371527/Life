@@ -54,6 +54,15 @@ impl QLearning {
         let new = old + self.alpha * (reward + self.gamma * max_next - old);
         self.q.insert((s, a), new);
     }
+
+    /// SARSA 更新（on-policy 时序差分）：`Q(s,a) += α[r + γ·Q(s',a') − Q(s,a)]`，
+    /// 用**实际采取**的下一步动作 a'（而非贪心 max），与 Q-learning（off-policy）相对。
+    pub fn sarsa_update(&mut self, s: usize, a: Move, reward: f64, s_next: usize, a_next: Move) {
+        let q_next = self.q_value(s_next, a_next);
+        let old = self.q_value(s, a);
+        let new = old + self.alpha * (reward + self.gamma * q_next - old);
+        self.q.insert((s, a), new);
+    }
 }
 
 /// ε-greedy 探索：以 ε 概率随机动作，否则贪心。
@@ -136,5 +145,33 @@ mod tests {
         let q_right_near = ql.q_value(2, Move::Right);
         let q_right_far = ql.q_value(0, Move::Right);
         assert!(q_right_near > q_right_far, "近目标的 Q 值应更高");
+    }
+
+    /// SARSA（on-policy 时序差分）也学会最优策略。
+    #[test]
+    fn sarsa_finds_optimal_policy() {
+        let mut ql = QLearning::new(0.1, 0.9);
+        let mut rng = StdRng::seed_from_u64(42);
+        let goal = 5;
+
+        for _ in 0..2000 {
+            let mut s = 0;
+            let mut a = epsilon_greedy(&ql, s, 0.1, &mut rng);
+            for _ in 0..20 {
+                let s_next = step(s, a, goal);
+                let r = if s_next == goal { 1.0 } else { 0.0 };
+                // on-policy：用实际采取的下一步动作。
+                let a_next = epsilon_greedy(&ql, s_next, 0.1, &mut rng);
+                ql.sarsa_update(s, a, r, s_next, a_next);
+                s = s_next;
+                a = a_next;
+                if s == goal {
+                    break;
+                }
+            }
+        }
+
+        assert_eq!(ql.best_action(0), Move::Right);
+        assert_eq!(ql.best_action(3), Move::Right);
     }
 }
