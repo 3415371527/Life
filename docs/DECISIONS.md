@@ -459,6 +459,15 @@
 
 - **结果**：`cargo test` **136 测试全绿**（132 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · PCA/Actor-Critic/L-system/ACO 四复刻（第四十二步）
+
+1. **PCA**：`src/pca.rs`——协方差矩阵 + 幂迭代求最大特征向量。测试：对齐最大方差方向、投影保留方差。
+2. **Actor-Critic**：`src/actor_critic.rs`——softmax Actor + 价值 Critic，TD 误差 δ 同时驱动两者。测试：学会最优动作、Critic 收敛到期望回报。
+3. **L-system**：`src/lsystem.rs`——字符串重写 + 海龟解释。测试：Koch 雪花 F 数 ×4、第一代 4 段、正方形闭合。
+4. **蚁群优化**：`src/aco.rs`——信息素 + 启发式求解 TSP。测试：5 城市环接近最优、优于随机路径。
+
+- **结果**：`cargo test` **145 测试全绿**（141 单元 + 4 集成，无警告）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，
