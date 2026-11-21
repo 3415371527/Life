@@ -27,6 +27,10 @@ pub const EPISTEMIC_SCALE: f64 = 65.0;
 /// 元认知惩罚：感知不确定性（后验方差）每单位抬高探索下界的幅度。
 /// 不确定（方差大）→ 下界高 → 更保守（别冒险）；确定（方差小）→ 下界回落 → 更大胆。
 pub const UNCERTAINTY_PENALTY: f64 = 0.1;
+/// 信息增益尺度：感知不确定性每单位放大认识论价值（探索的信息增益）的幅度。
+/// 不确定（方差大）→ 探索的信息增益大 → 更倾向探索（认识论觅食）；确定 → 更务实。
+/// 标定：需满足①稳态不确定探索/确定休息（scale>0.00166）②深度亏空务实吃（scale<0.00556），取 0.003。
+pub const INFO_GAIN_SCALE: f64 = 0.003;
 
 /// 体感信号（体→脑通路产物）：效价 = 能量偏离稳态的符号量。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -247,9 +251,10 @@ impl Mind {
         };
         // 务实成本：预测效价偏离稳态（0）的幅度。
         let pragmatic = self.generative.predict(valence, effect).abs();
-        // 认识论价值：只有探索带来新颖信息（审美选择的新颖度）。
+        // 认识论价值：探索带来新颖信息，且信息增益随感知不确定性放大（认识论觅食：
+        // 不确定时探索价值更高——探索能降低不确定性）。
         let epistemic = if action == Action::Explore {
-            explore_choice.novelty
+            explore_choice.novelty * (1.0 + self.perceptual_uncertainty() * INFO_GAIN_SCALE)
         } else {
             0.0
         };
@@ -448,8 +453,12 @@ mod tests {
         let curious = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(0.3));
         assert_eq!(curious.act_by_free_energy(0.0), Action::Explore);
 
-        // 谨慎的脑子（λ=2）：稳态（0）休息（求稳）。
-        let cautious = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        // 谨慎的脑子（λ=2）：确定（观察后低不确定性）时稳态休息（求稳）。
+        // （不确定时它会探索收集信息——那是"认识论觅食"，见另一个测试。）
+        let mut cautious = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        for _ in 0..50 {
+            cautious.perceive(&SomaticSignal { valence: 10.0 });
+        }
         assert_eq!(cautious.act_by_free_energy(0.0), Action::Rest);
 
         // 两者在深度亏空都吃（务实价值压过认识论价值）。
@@ -513,6 +522,21 @@ mod tests {
             initial_floor,
             confident_floor
         );
+    }
+
+    /// 认识论觅食：不确定的脑（高方差）稳态探索收集信息，确定的脑（低方差）稳态休息（务实）。
+    #[test]
+    fn epistemic_foraging_uncertain_mind_explores() {
+        // 不确定的谨慎者（λ=2，高方差 100）：稳态探索（探索能降低不确定性）。
+        let uncertain = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        assert_eq!(uncertain.act_by_free_energy(0.0), Action::Explore);
+
+        // 确定的谨慎者（观察后低方差）：稳态休息（务实）。
+        let mut confident = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        for _ in 0..50 {
+            confident.perceive(&SomaticSignal { valence: 10.0 });
+        }
+        assert_eq!(confident.act_by_free_energy(0.0), Action::Rest);
     }
 
     /// 深度亏空（从稳态）进入恢复。
