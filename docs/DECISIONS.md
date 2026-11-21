@@ -450,6 +450,15 @@
 
 - **结果**：`cargo test` **128 测试全绿**（124 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · 线性回归/GMM/差分进化/REINFORCE 四复刻（第四十一步）
+
+1. **线性回归**：`src/linear_regression.rs`——最小二乘解析解 + 梯度下降。测试：恢复真实参数、MSE 下降。
+2. **EM/GMM**：`src/gmm.rs`——双高斯混合，E 步责任 + M 步更新。测试：恢复分量均值、责任归一化。
+3. **差分进化**：`src/differential_evolution.rs`——DE/rand/1/bin（差分变异+二项交叉+选择）。测试：找 Rastrigin 全局最小。
+4. **策略梯度**：`src/reinforce.rs`——softmax 策略 + REINFORCE（`θ += lr·G·∇logπ`）。测试：学会最优动作、概率归一化。
+
+- **结果**：`cargo test` **136 测试全绿**（132 单元 + 4 集成，无警告）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，
