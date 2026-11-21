@@ -11,6 +11,7 @@ use crate::aesthetics::{Aesthetics, Experience};
 use crate::generative::GenerativeModel;
 use crate::memory::{Episode, Memory};
 use crate::soma::{Action, EAT_GAIN};
+use crate::variational::VariationalInference;
 
 /// 探索下界：探索目标下，效价低于此才放弃探索。
 pub const EXPLORE_VALENCE_FLOOR: f64 = -20.0;
@@ -65,11 +66,14 @@ pub struct Mind {
     aesthetics: Aesthetics,
     /// 生成模型（FEP）：学到的动力学，用于前瞻预测（默认 inertia=1, action_gain=1 = 固定外推）。
     generative: GenerativeModel,
+    /// 变分推理（FEP 感知）：从带噪声体感递推推断真实效价（后验信念）。
+    variational: VariationalInference,
 }
 
 impl Mind {
     /// 以初始目标出生（首个 tick 之前的种子；之后由感知接管）。
-    /// 默认审美 = 风险厌恶 0（最冒险）；默认生成模型 = inertia 1 + action_gain 1（= 固定外推 v+trend）。
+    /// 默认审美 = 风险厌恶 0（最冒险）；默认生成模型 = inertia 1 + action_gain 1（= 固定外推 v+trend）；
+    /// 默认变分先验 = N(0, 100)，观察噪声 = 1。
     pub fn new(initial: Goal) -> Self {
         Self {
             goal: initial,
@@ -79,12 +83,23 @@ impl Mind {
             last_trend: None,
             aesthetics: Aesthetics::new(0.0),
             generative: GenerativeModel::new(1.0, 1.0),
+            variational: VariationalInference::new(0.0, 100.0, 1.0),
         }
     }
 
     /// 生成模型（观测/测试用）：脑的动力学模型，会随预测误差学习。
     pub fn generative(&self) -> &GenerativeModel {
         &self.generative
+    }
+
+    /// 变分感知到的效价（后验均值，从带噪声体感递推推断）。
+    pub fn perceived_valence(&self) -> f64 {
+        self.variational.belief().mean
+    }
+
+    /// 感知不确定性（后验方差，元认知：脑对自己感知的置信度）。
+    pub fn perceptual_uncertainty(&self) -> f64 {
+        self.variational.belief().variance
     }
 
     /// 设定审美口味（风险厌恶越高越谨慎、越不敢探索）。
@@ -115,6 +130,9 @@ impl Mind {
     /// 3. 正常 ⇒ 用**预测效价**（思想：趋势外推）带滞后派生；记忆调制（语义查询）。
     pub fn perceive(&mut self, signal: &SomaticSignal) {
         let v = signal.valence;
+
+        // 变分感知（FEP）：递推贝叶斯更新对真实效价的信念（后验均值 = 去噪感知）。
+        self.variational.observe_recursive(v);
 
         // 思想（前瞻）：追踪趋势。
         let trend = self.last_valence.map_or(0.0, |last| v - last);
@@ -425,6 +443,45 @@ mod tests {
         // 两者在深度亏空都吃（务实价值压过认识论价值）。
         assert_eq!(curious.act_by_free_energy(-60.0), Action::Eat);
         assert_eq!(cautious.act_by_free_energy(-60.0), Action::Eat);
+    }
+
+    /// 变分感知去噪：带噪声体感下，perceived_valence（后验均值）比原始观察更接近真实。
+    #[test]
+    fn variational_perception_denoises() {
+        let mut m = Mind::new(Goal::Homeostasis);
+        let truth = 30.0; // 真实效价固定
+        let mut observed_err = 0.0;
+        let mut perceived_err = 0.0;
+        for i in 0..100 {
+            // 确定性噪声 -10..=10。
+            let noise = (i % 21) as f64 - 10.0;
+            let observed = truth + noise;
+            m.perceive(&SomaticSignal { valence: observed });
+            observed_err += (observed - truth).abs();
+            perceived_err += (m.perceived_valence() - truth).abs();
+        }
+        assert!(
+            perceived_err < observed_err,
+            "变分感知应去噪：观察误差 {} > 感知误差 {}",
+            observed_err,
+            perceived_err
+        );
+    }
+
+    /// 变分感知降低不确定性：递推观察后感知方差缩小（元认知置信度上升）。
+    #[test]
+    fn variational_perception_reduces_uncertainty() {
+        let mut m = Mind::new(Goal::Homeostasis);
+        let initial_var = m.perceptual_uncertainty();
+        for _ in 0..50 {
+            m.perceive(&SomaticSignal { valence: 10.0 });
+        }
+        assert!(
+            m.perceptual_uncertainty() < initial_var,
+            "感知不确定性应降低：{} -> {}",
+            initial_var,
+            m.perceptual_uncertainty()
+        );
     }
 
     /// 深度亏空（从稳态）进入恢复。

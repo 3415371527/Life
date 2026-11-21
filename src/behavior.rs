@@ -78,6 +78,69 @@ impl BehaviorNet {
             (b[1] * bins).round() as i64,
         )
     }
+
+    /// 端到端训练一步：反向传播 + 梯度下降，最小化 MSE(characterize(genome), target)。
+    /// 把行为表征网络从"随机特征映射"训练成"从基因到可观测行为的预测器"。
+    pub fn train_step(&mut self, genome: &Genome, target: [f64; 2], lr: f64) {
+        let x = [genome.metabolism_decay_raw, genome.instinct_threshold_raw];
+
+        // 前向（保存中间值）。
+        let mut z1 = [0.0; 4];
+        let mut h = [0.0; 4];
+        for i in 0..4 {
+            let mut z = self.b1[i];
+            for j in 0..2 {
+                z += self.w1[i][j] * x[j];
+            }
+            z1[i] = z;
+            h[i] = z.tanh();
+        }
+        let mut z2 = [0.0; 2];
+        let mut y = [0.0; 2];
+        for k in 0..2 {
+            let mut z = self.b2[k];
+            for i in 0..4 {
+                z += self.w2[k][i] * h[i];
+            }
+            z2[k] = z;
+            y[k] = z.tanh();
+        }
+
+        // 反向：dL/dz2 = (y - t) ⊙ tanh'(z2)，tanh' = 1 - tanh²。
+        let mut dz2 = [0.0; 2];
+        for k in 0..2 {
+            dz2[k] = (y[k] - target[k]) * (1.0 - y[k] * y[k]);
+        }
+        // dL/dz1 = (W2ᵀ dz2) ⊙ tanh'(z1)。
+        let mut dh = [0.0; 4];
+        for i in 0..4 {
+            let mut s = 0.0;
+            for k in 0..2 {
+                s += self.w2[k][i] * dz2[k];
+            }
+            dh[i] = s * (1.0 - h[i] * h[i]);
+        }
+
+        // 梯度下降更新。
+        for k in 0..2 {
+            self.b2[k] -= lr * dz2[k];
+            for i in 0..4 {
+                self.w2[k][i] -= lr * dz2[k] * h[i];
+            }
+        }
+        for i in 0..4 {
+            self.b1[i] -= lr * dh[i];
+            for j in 0..2 {
+                self.w1[i][j] -= lr * dh[i] * x[j];
+            }
+        }
+    }
+
+    /// 预测误差（MSE）对给定 (genome, target) 对。
+    pub fn mse(&self, genome: &Genome, target: [f64; 2]) -> f64 {
+        let y = self.characterize(genome);
+        0.5 * ((y[0] - target[0]).powi(2) + (y[1] - target[1]).powi(2))
+    }
 }
 
 /// 行为空间 MAP-Elites：按神经网络表征的行为 niche 归档，每格保留最优（fitness 最高）。
@@ -128,6 +191,33 @@ impl BehaviorArchive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ledger::test_funded;
+    use crate::soma::{Action, Soma};
+
+    /// 从真实模拟测量可观测行为（存活比例 + 进食比例），归一化到 [0,1]。
+    fn measure_behavior(genome: &Genome, food: f64, max_ticks: u64) -> [f64; 2] {
+        let pheno = genome.develop();
+        let mut soma = Soma::new(50.0);
+        soma.modulate_instinct(pheno.instinct_threshold);
+        let mut ledger = test_funded(food);
+        let mut survival = 0.0;
+        let mut eat = 0.0;
+        for _ in 0..max_ticks {
+            if soma.is_dead() {
+                break;
+            }
+            let mut tap = ledger.tap();
+            let act = soma.metabolize(Action::Rest, pheno.metabolism_decay, &mut tap);
+            if act == Action::Eat {
+                eat += 1.0;
+            }
+            survival += 1.0;
+        }
+        [
+            survival / max_ticks as f64,
+            eat / max_ticks as f64,
+        ]
+    }
 
     /// 行为网络确定性：同 seed 复现相同的表征。
     #[test]
@@ -174,5 +264,40 @@ mod tests {
         assert_eq!(archive.len(), 1);
         let niche = archive.net.niche(&g, 10.0);
         assert_eq!(archive.fitness_at(niche), Some(90));
+    }
+
+    /// 端到端训练：网络从随机特征映射训练成"基因 → 可观测行为"的预测器，误差下降。
+    #[test]
+    fn behavior_net_learns_from_simulation() {
+        let mut net = BehaviorNet::random(1);
+        // 训练数据：基因组 → 真实行为（来自模拟）。
+        let mut data = Vec::new();
+        for i in 0..30 {
+            let g = Genome::new(1.0 + (i % 6) as f64, 5.0 + (i % 5) as f64 * 5.0);
+            let b = measure_behavior(&g, 200.0, 100);
+            data.push((g, b));
+        }
+
+        let avg_mse = |net: &BehaviorNet| -> f64 {
+            data.iter()
+                .map(|(g, b)| net.mse(g, *b))
+                .sum::<f64>()
+                / data.len() as f64
+        };
+
+        let before = avg_mse(&net);
+        for _ in 0..800 {
+            for (g, b) in &data {
+                net.train_step(g, *b, 0.1);
+            }
+        }
+        let after = avg_mse(&net);
+
+        assert!(
+            after < before * 0.5,
+            "训练应显著降低预测误差：{} -> {}",
+            before,
+            after
+        );
     }
 }

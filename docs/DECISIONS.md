@@ -315,6 +315,22 @@
 
 - **结果**：`cargo test` **84 测试全绿**（80 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · 行为网络端到端训练 + 变分感知接进 Mind（第二十九步）
+
+两个更深方向落地：
+
+1. **行为网络端到端训练**：`BehaviorNet::train_step`（手写反向传播 + 梯度下降，MSE 损失）+
+   `mse` + 测试内 `measure_behavior`（真实模拟测可观测行为）。测试 `behavior_net_learns_from_simulation`：
+   训练后 MSE 下降 >50%。把行为表征从"随机特征映射"训练成"基因→可观测行为"的预测器。
+2. **变分推理接进 Mind 感知回路**：`VariationalInference::observe_recursive`（递推贝叶斯/Kalman 标量版，
+   用当前信念作先验）+ `Mind.variational` 字段（perceive 每 tick 递推更新信念）+ getter
+   `perceived_valence`/`perceptual_uncertainty`。测试：`variational_perception_denoises`（带噪声体感下
+   后验均值比原始观察更接近真实）、`variational_perception_reduces_uncertainty`（感知方差缩小）。
+
+- **结果**：`cargo test` **87 测试全绿**（83 单元 + 4 集成，无警告）。
+- **诚实标注**：变分信念已接进感知回路（递推更新 + 去噪 + 不确定性），目标派生暂仍用原始 v（后验均值
+  驱动目标派生是下一步）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，

@@ -91,6 +91,20 @@ impl VariationalInference {
             variance: 1.0 / prec_post,
         }
     }
+
+    /// 递推贝叶斯更新（在线感知）：用**当前信念**作为先验，观察后得到精确后验。
+    /// 即标量 Kalman 滤波——每 tick 把上一后验当作新先验，持续从噪声观察推断隐状态。
+    pub fn observe_recursive(&mut self, observation: f64) {
+        let prec_obs = 1.0 / self.obs_noise;
+        let prec_prior = 1.0 / self.belief.variance;
+        let prec_post = prec_obs + prec_prior;
+        let new_mean = (observation * prec_obs + self.belief.mean * prec_prior) / prec_post;
+        let new_var = 1.0 / prec_post;
+        self.belief = GaussianBelief {
+            mean: new_mean,
+            variance: new_var,
+        };
+    }
 }
 
 #[cfg(test)]
