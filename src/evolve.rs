@@ -508,28 +508,53 @@ impl Poet {
                 }
             }
         }
-        // 保留：环境难度梯度（按综合难度分桶，每桶保留存活最久的解），保持**环境与解的多样性**。
-        // 若只按难度截断，环境会单调收敛到极值（food→0），解收敛到单一"最低衰减"，牺牲多样性。
+        // 保留策略（行为新颖度**真正影响选择**）：
+        // 1. 难度梯度：每桶保留最优（防环境/解收敛到单一极值）。
+        // 2. 行为新颖度 top-k：从存活解中，用行为空间新颖度（到已归档行为的最小距离）逐步选最新颖的，
+        //    归档后更新新颖度——行为表征引导 POET 探索新的行为 niche，而非只按难度。
         let mut by_bucket: std::collections::HashMap<i64, (Environment, Genome, u64)> =
             std::collections::HashMap::new();
-        for (env, sol) in new_pairs {
+        for (env, sol) in &new_pairs {
             let bucket = (env.difficulty() / 100.0).round() as i64;
-            let fit = fitness_env(&sol, &env, 300);
+            let fit = fitness_env(sol, env, 300);
             match by_bucket.get(&bucket) {
                 None => {
-                    by_bucket.insert(bucket, (env, sol, fit));
+                    by_bucket.insert(bucket, (*env, *sol, fit));
                 }
                 Some((_, _, best_f)) if fit > *best_f => {
-                    by_bucket.insert(bucket, (env, sol, fit));
+                    by_bucket.insert(bucket, (*env, *sol, fit));
                 }
                 _ => {}
             }
         }
-        if !by_bucket.is_empty() {
-            self.pairs = by_bucket
-                .into_values()
-                .map(|(env, sol, _)| (env, sol))
-                .collect();
+        let mut selected: Vec<(Environment, Genome)> = by_bucket
+            .into_values()
+            .map(|(env, sol, _)| (env, sol))
+            .collect();
+
+        // 行为新颖度 top-k：逐步选最新颖的解，归档更新新颖度。
+        let mut candidates = new_pairs;
+        for _ in 0..5 {
+            if candidates.is_empty() {
+                break;
+            }
+            let best_idx = candidates
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| {
+                    let na = self.behavior.behavior_novelty(&a.1);
+                    let nb = self.behavior.behavior_novelty(&b.1);
+                    na.partial_cmp(&nb).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|(i, _)| i)
+                .unwrap();
+            let (env, sol) = candidates.remove(best_idx);
+            self.behavior.archive(sol, fitness_env(&sol, &env, 300));
+            selected.push((env, sol));
+        }
+
+        if !selected.is_empty() {
+            self.pairs = selected;
         }
     }
 }

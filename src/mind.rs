@@ -24,6 +24,9 @@ pub const RECOVER_HYSTERESIS_HIGH: f64 = -30.0;
 /// 认识论价值尺度：让"好奇度 × 新颖性"能与务实成本（探索消耗）同量纲竞争。
 /// 标定：好奇者(λ=0.3)探索消耗 40/新颖 0.9 → 需 SCALE>57.7 才探索；谨慎者(λ=2)消耗 5/新颖 0.2 → 需 SCALE<75.8 才不探索。
 pub const EPISTEMIC_SCALE: f64 = 65.0;
+/// 元认知惩罚：感知不确定性（后验方差）每单位抬高探索下界的幅度。
+/// 不确定（方差大）→ 下界高 → 更保守（别冒险）；确定（方差小）→ 下界回落 → 更大胆。
+pub const UNCERTAINTY_PENALTY: f64 = 0.1;
 
 /// 体感信号（体→脑通路产物）：效价 = 能量偏离稳态的符号量。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -124,6 +127,12 @@ impl Mind {
         EXPLORE_VALENCE_FLOOR + self.aesthetics.risk_aversion * 20.0
     }
 
+    /// 元认知探索下界：基础探索下界 + 感知不确定性惩罚。
+    /// 不确定（后验方差大）→ 更保守（别冒险）；确定（方差小）→ 更大胆。
+    pub fn metacognitive_explore_floor(&self) -> f64 {
+        self.explore_floor() + self.perceptual_uncertainty() * UNCERTAINTY_PENALTY
+    }
+
     /// 有状态的真反馈 + 承诺记忆 + 记忆调制 + 前瞻预测 + 变分感知：
     /// 1. 变分感知：从带噪声体感递推推断真实效价（后验均值 = 感知状态）。
     /// 2. 深度亏空 ⇒ 紧急恢复，并记住中断前的承诺。
@@ -164,9 +173,9 @@ impl Mind {
             return;
         }
 
-        // 用预测的感知状态做目标派生（前瞻，而非只看当前），探索下界由审美塑形。
+        // 用预测的感知状态做目标派生（前瞻，而非只看当前），探索下界由审美 + 元认知塑形。
         let predicted_signal = SomaticSignal { valence: predicted };
-        let floor = self.explore_floor();
+        let floor = self.metacognitive_explore_floor();
         let mut goal = Self::derive_goal(self.goal, &predicted_signal, floor);
         // 记忆调制（语义查询）：想探索，但记忆中有"低效价探索过"的危险经历 → 更保守。
         if goal == Goal::Explore {
@@ -484,6 +493,25 @@ mod tests {
             "感知不确定性应降低：{} -> {}",
             initial_var,
             m.perceptual_uncertainty()
+        );
+    }
+
+    /// 元认知接进决策：不确定（高方差）时探索下界高（保守），确定（低方差）时下界回落（更大胆）。
+    #[test]
+    fn metacognition_modulates_explore_floor() {
+        let mut m = Mind::new(Goal::Homeostasis);
+        // 初始：先验方差 100 → 高不确定 → 探索下界高（保守）。
+        let initial_floor = m.metacognitive_explore_floor();
+        // 观察多次 → 方差缩小 → 低不确定 → 探索下界回落（更大胆）。
+        for _ in 0..50 {
+            m.perceive(&SomaticSignal { valence: 10.0 });
+        }
+        let confident_floor = m.metacognitive_explore_floor();
+        assert!(
+            confident_floor < initial_floor,
+            "元认知应让确定时更大胆：{} -> {}",
+            initial_floor,
+            confident_floor
         );
     }
 

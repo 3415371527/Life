@@ -191,6 +191,19 @@ impl BehaviorArchive {
         self.net.niche(genome, self.bins)
     }
 
+    /// 行为新颖度：解的行为表征到已归档行为的最近欧氏距离（越大越新颖）。
+    /// 这是"行为空间的新颖度"（而非基因空间），供 POET 用行为表征引导新颖度选择。
+    pub fn behavior_novelty(&self, genome: &Genome) -> f64 {
+        let b = self.net.characterize(genome);
+        self.cells
+            .values()
+            .map(|(g, _)| {
+                let gb = self.net.characterize(g);
+                ((b[0] - gb[0]).powi(2) + (b[1] - gb[1]).powi(2)).sqrt()
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
     /// 某行为 niche 的最优 fitness。
     pub fn fitness_at(&self, niche: (i64, i64)) -> Option<u64> {
         self.cells.get(&niche).map(|(_, f)| *f)
@@ -273,6 +286,19 @@ mod tests {
         assert_eq!(archive.len(), 1);
         let niche = archive.net.niche(&g, 10.0);
         assert_eq!(archive.fitness_at(niche), Some(90));
+    }
+
+    /// 行为新颖度度量：已归档的基因组新颖度≈0，未归档的不同基因组新颖度>0。
+    #[test]
+    fn behavior_novelty_measures_distance() {
+        let mut archive = BehaviorArchive::new(42);
+        let g1 = Genome::new(1.0, 10.0);
+        archive.archive(g1, 50);
+        // 已归档 → 到自己的距离 0。
+        assert!(archive.behavior_novelty(&g1) < 1e-9);
+        // 不同基因组 → 正距离（新颖）。
+        let g2 = Genome::new(3.0, 20.0);
+        assert!(archive.behavior_novelty(&g2) > 0.0);
     }
 
     /// 端到端训练：网络从随机特征映射训练成"基因 → 可观测行为"的预测器，误差下降。
