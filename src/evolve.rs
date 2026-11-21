@@ -124,7 +124,7 @@ pub fn reproduce(
 
 /// 用外部验证者签发授信建账本（食物 = 外部可验证回报）。
 /// 测试模式用直接注资（快，绕过验签）；生产模式用真随机私钥签发（诚实）。
-fn funded_ledger(supply: f64) -> FoodLedger {
+pub fn funded_ledger(supply: f64) -> FoodLedger {
     #[cfg(test)]
     {
         return crate::ledger::test_funded(supply);

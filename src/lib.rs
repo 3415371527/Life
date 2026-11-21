@@ -20,6 +20,7 @@ pub mod verifier_process;
 pub mod memory;
 pub mod evolve;
 pub mod behavior;
+pub mod population;
 pub mod aesthetics;
 pub mod thought;
 pub mod generative;
