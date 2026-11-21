@@ -270,3 +270,21 @@
 - **总览**：十一模块（soma/mind/coupling/ledger/verifier/memory/evolve/aesthetics/thought/generative + lib），
   67 测试，覆盖七性 + FEP 闭环 + 演化四形态 + 安全（签名/防重放/定点精确）。
 - **唯一未落地**：真实进程边界（部署级隔离，超出 Rust 单进程语义范畴）。
+
+## 2026-11-21 · 部署边界规格 + git 固化（第二十二步 · 里程碑）
+
+- **实现**：`docs/DEPLOYMENT-BOUNDARY.md`——诚实记录 Rust 单进程已保证什么（模块私有+能力分离+签名+nonce+
+  定点），部署层需补什么（防内存破坏/调试器/崩溃扩散/权限最小化），及拆分进程的架构（类型逻辑零改动）。
+- **git 固化**：`git init` + 首次提交 `e31fd65`（22 文件 3739 行），`.gitignore`（target/review-*.txt）。
+- **结果**：`cargo test` **67/67 绿**（0.92s）。**赛博智能生命体 Rust 从零重写达成完整、可验证、版本化里程碑**。
+- **最终状态**：十一模块（soma/mind/coupling/ledger/verifier/memory/evolve/aesthetics/thought/generative + lib）
+  + 七文档（COUPLING-DESIGN/FRONTIER-SURVEY/RULES-v5/NORTH-STAR-v5/DECISIONS/DEPLOYMENT-BOUNDARY/README），
+  覆盖七性 + FEP 闭环 + 演化四形态 + 安全 + 定点精确 + 端到端。
+
+## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
+
+- **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，
+  选"预测效价最接近稳态（0）"的动作（最小化期望自由能 = 主动推理）。
+- **锁定的性质**：`active_inference_chooses_action_minimizing_predicted_error`（亏空 -30 → 吃；盈余 +30 → 探索）。
+- **结果**：`cargo test` **68/68 绿**（0.89s）。FEP 从"预测驱动动作"升级到"模型驱动动作选择"——
+  生成模型不仅前瞻预测，还直接选动作，完整主动推理闭环。

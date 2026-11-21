@@ -10,7 +10,7 @@
 use crate::aesthetics::Aesthetics;
 use crate::generative::GenerativeModel;
 use crate::memory::{Episode, Memory};
-use crate::soma::Action;
+use crate::soma::{Action, EAT_GAIN, EXPLORE_COST};
 
 /// 探索下界：探索目标下，效价低于此才放弃探索。
 pub const EXPLORE_VALENCE_FLOOR: f64 = -20.0;
@@ -150,6 +150,25 @@ impl Mind {
 
     pub fn goal(&self) -> Goal {
         self.goal
+    }
+
+    /// 主动推理（FEP 动作选择）：用生成模型预测每个候选动作的下一效价，
+    /// 选"预测效价最接近稳态（0）"的动作——最小化期望自由能，不是查表策略。
+    pub fn act_by_inference(&self, current_valence: f64) -> Action {
+        let options = [
+            (Action::Eat, EAT_GAIN),
+            (Action::Rest, 0.0),
+            (Action::Explore, -EXPLORE_COST),
+        ];
+        options
+            .iter()
+            .min_by(|(_, e1), (_, e2)| {
+                let p1 = self.generative.predict(current_valence, *e1).abs();
+                let p2 = self.generative.predict(current_valence, *e2).abs();
+                p1.partial_cmp(&p2).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(a, _)| *a)
+            .unwrap()
     }
 
     /// 纯函数：由「当前目标 + 效价 + 探索下界」派生下一目标（带滞后带）。
@@ -299,6 +318,16 @@ mod tests {
             m.generative().inertia,
             m.generative().action_gain
         );
+    }
+
+    /// 主动推理：用生成模型选"预测效价最接近稳态"的动作（最小化期望自由能）。
+    #[test]
+    fn active_inference_chooses_action_minimizing_predicted_error() {
+        let m = Mind::new(Goal::Homeostasis);
+        // 亏空（-30）→ 吃（预测 0，最接近稳态）。
+        assert_eq!(m.act_by_inference(-30.0), Action::Eat);
+        // 盈余（+30）→ 探索（预测 +10，最接近稳态）。
+        assert_eq!(m.act_by_inference(30.0), Action::Explore);
     }
 
     /// 深度亏空（从稳态）进入恢复。
