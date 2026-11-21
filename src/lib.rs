@@ -19,9 +19,11 @@ pub mod verifier;
 pub mod verifier_process;
 pub mod memory;
 pub mod evolve;
+pub mod behavior;
 pub mod aesthetics;
 pub mod thought;
 pub mod generative;
+pub mod variational;
 
 /// 项目横幅与版本信息（纯描述，不涉及任何"已产生意识"类断言）。
 pub const BANNER: &str = "life v0.1.0 · 代谢体 × 脑子（骨架）";
