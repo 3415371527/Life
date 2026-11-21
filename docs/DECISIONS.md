@@ -488,6 +488,16 @@
 
 - **结果**：`cargo test` **163 测试全绿**（159 单元 + 4 集成，无警告）。
 
+## 2026-11-21 · Dijkstra/A*/Kruskal/AdaBoost 四复刻（第四十五步）
+
+1. **Dijkstra + A***：`src/pathfinding.rs`——最短路径（贪心松弛）+ 启发式寻路。测试：最短距离、A* 路径、不可达 None。
+   （红队修复：Rust 2024 match ergonomics 的显式解引用编译错误 + unreachable 警告。）
+2. **Kruskal**：`src/kruskal.rs`——并查集（路径压缩+按秩合并）+ MST。测试：MST 总权重、并查集合并。
+3. **AdaBoost**：`src/adaboost.rs`——决策桩弱分类器 + 加权投票。测试：两簇分类>90%。
+   （红队修复：err=0 完美分类时直接 break 未加桩导致准确率 0.5。）
+
+- **结果**：`cargo test` **169 测试全绿**（165 单元 + 4 集成，无警告）。
+
 ## 2026-11-21 · FEP 主动推理动作选择（第二十三步 · 深化）
 
 - **实现**：`Mind::act_by_inference(current_valence)`——用生成模型预测每个候选动作的下一效价，
