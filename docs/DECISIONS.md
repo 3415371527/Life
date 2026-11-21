@@ -295,3 +295,11 @@
   用审美评分选探索强度；冒险者选高新颖高风险，谨慎者选低新颖低风险。
 - **锁定的性质**：`aesthetics_shapes_explore_choice`（λ=0.3 → novelty 0.9；λ=2 → novelty 0.2）。
 - **结果**：`cargo test` **69/69 绿**（0.88s）。审美从"是否探索"（下界）升级到"多强地探索"（强度选择）。
+
+## 2026-11-21 · 主动推理接进回路（第二十五步 · 深化）
+
+- **实现**：`Coupling` 加 `use_inference: bool`，`step` 里动作选择支持两条路径——默认策略查表（System 1，
+  `act.act(goal, signal)`）或主动推理（System 2，`mind.act_by_inference(valence)` 最小化预测误差）。
+- **锁定的性质**：`active_inference_path_regulates`（use_inference=true 时 organism 仍稳态调控、穿越设定点）。
+- **结果**：`cargo test` **70/70 绿**（0.86s）。`act_by_inference` 从"死方法"变成回路里可选的动作路径，
+  双路径（策略/推理）都能端到端维持活体。

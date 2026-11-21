@@ -83,6 +83,9 @@ pub struct Coupling<S: SomaToMind = HomeostaticSense, M: MindToSoma = Homeostati
     act: M,
     pub ablate_soma_to_mind: bool,
     pub ablate_mind_to_soma: bool,
+    /// 是否用主动推理（模型驱动动作，System 2）替代策略查表（System 1）。
+    /// 默认 false = 策略；true = `mind.act_by_inference` 选动作。
+    pub use_inference: bool,
     /// 每 tick 代谢衰减（会饿）：即使不动也持续掉能量。
     pub metabolism_decay: f64,
 }
@@ -96,6 +99,7 @@ impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
             act: HomeostaticAct,
             ablate_soma_to_mind: false,
             ablate_mind_to_soma: false,
+            use_inference: false,
             metabolism_decay: 1.0,
         }
     }
@@ -141,9 +145,13 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
         // 1.5 真反馈：内部目标由体感派生（代谢状态 → 目标，闭环）。
         self.mind.perceive(&signal);
 
-        // 2. 脑→体：意图下传（可被消融），用内部派生目标。
+        // 2. 脑→体：意图下传（可被消融）。
+        //    - 默认（System 1）：策略查表，用派生目标。
+        //    - use_inference（System 2）：主动推理，模型选动作（最小化预测误差）。
         let brain_action = if self.ablate_mind_to_soma {
             Action::Rest
+        } else if self.use_inference {
+            self.mind.act_by_inference(signal.valence)
         } else {
             self.act.act(self.mind.goal(), &signal)
         };
@@ -310,5 +318,28 @@ mod tests {
             c.step(&mut tap);
         }
         assert_eq!(c.mind.memory_len(), 10);
+    }
+
+    /// 主动推理路径：use_inference=true 时，organism 用模型选动作，仍能稳态调控（穿越设定点）。
+    #[test]
+    fn active_inference_path_regulates() {
+        let mut c = Coupling::new(40.0);
+        c.use_inference = true;
+        let mut ledger = test_funded(10_000.0);
+        let mut saw_below = false;
+        let mut saw_above = false;
+        for _ in 0..200 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            let e = c.soma.energy();
+            if e < HOMEOSTATIC_SETPOINT {
+                saw_below = true;
+            }
+            if e > HOMEOSTATIC_SETPOINT {
+                saw_above = true;
+            }
+        }
+        assert!(!c.soma.is_dead(), "主动推理应能存活");
+        assert!(saw_below && saw_above, "主动推理应稳态调控（穿越设定点）");
     }
 }
