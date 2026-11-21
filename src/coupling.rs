@@ -88,6 +88,9 @@ pub struct Coupling<S: SomaToMind = HomeostaticSense, M: MindToSoma = Homeostati
     pub use_inference: bool,
     /// 每 tick 代谢衰减（会饿）：即使不动也持续掉能量。
     pub metabolism_decay: f64,
+    /// 感知噪声幅度：organism 感知的是带噪声的体感（0 = 无噪声，精确感知）。
+    /// 变分感知（mind.variational）会去噪，体现 FEP"从噪声推断真实状态"。
+    pub sense_noise: f64,
 }
 
 impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
@@ -101,6 +104,7 @@ impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
             ablate_mind_to_soma: false,
             use_inference: false,
             metabolism_decay: 1.0,
+            sense_noise: 0.0,
         }
     }
 }
@@ -134,13 +138,18 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
             return (SomaticSignal { valence: 0.0 }, Action::Rest);
         }
 
-        // 1. 体→脑：体感上传（可被消融）。
+        // 1. 体→脑：体感上传（可被消融 + 可加感知噪声）。
         let raw = self.sense.sense(&self.soma);
-        let signal = if self.ablate_soma_to_mind {
+        let mut signal = if self.ablate_soma_to_mind {
             SomaticSignal { valence: 0.0 }
         } else {
             raw
         };
+        // 感知噪声：organism 感知的是带噪声的体感（变分感知会去噪）。
+        if self.sense_noise > 0.0 {
+            let noise = self.sense_noise * (self.soma.age() as f64 * 0.7).sin();
+            signal.valence += noise;
+        }
 
         // 1.5 真反馈：内部目标由体感派生（代谢状态 → 目标，闭环）。
         self.mind.perceive(&signal);
@@ -151,7 +160,8 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
         let brain_action = if self.ablate_mind_to_soma {
             Action::Rest
         } else if self.use_inference {
-            self.mind.act_by_inference(signal.valence)
+            // 主动推理用去噪后的感知（后验均值），而非带噪声的原始体感。
+            self.mind.act_by_inference(self.mind.perceived_valence())
         } else {
             self.act.act(self.mind.goal(), &signal)
         };
@@ -371,5 +381,28 @@ mod tests {
         let mut ledger2 = test_funded(1000.0);
         adv.step(&mut ledger2.tap());
         assert_eq!(adv.soma.explore_cost(), 40.0);
+    }
+
+    /// 端到端：带噪声感知的完整活体，变分感知去噪让它仍能稳态调控。
+    #[test]
+    fn noisy_perception_full_organism_regulates() {
+        let mut c = Coupling::new(40.0);
+        c.use_inference = true;
+        c.sense_noise = 10.0; // 感知噪声 ±10
+        let mut ledger = test_funded(10_000.0);
+        for _ in 0..300 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            if c.soma.is_dead() {
+                break;
+            }
+        }
+        assert!(!c.soma.is_dead(), "带噪声感知的活体应存活");
+        let valence = c.soma.energy() - HOMEOSTATIC_SETPOINT;
+        assert!(
+            valence.abs() <= 40.0,
+            "带噪声感知仍应稳态调控，实际效价 {}",
+            valence
+        );
     }
 }
