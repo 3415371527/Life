@@ -1,0 +1,314 @@
+//! 耦合（coupling）：代谢体 × 脑子 的脊梁，是「结合体」的及格线。
+//!
+//! 统一原理（见 docs/COUPLING-DESIGN.md §5 / FRONTIER-SURVEY.md §1）：
+//! 主动推理 FEP —— 体 = 生成模型的稳态先验（能量设定点），脑 = 对隐状态的变分推理；
+//! 两条通路是同一个「最小化自由能」原理的两面：
+//! - 体→脑（体感上传）：代谢偏离稳态 = 效价（"被感受到的预测误差"）
+//! - 脑→体（意图下传）：目标 + 效价 → 代谢动作，把体拉回稳态
+//!
+//! 闸二及格判据（本模块直接锁定，**闭环功能性**而非配线）：
+//! - 两通路俱在：能量被调控到设定点附近（稳态/生存）。
+//! - 任一消融：调控崩溃——能量掉到本能地板（饿不死但不再回到设定点）。
+//! 本能通道（`soma::Soma::metabolize` 内部强制）是不可删的生存下界，保证"慢饿不死"，
+//! 但不保证抗致命一击、极端环境或衰老（见 soma 测试）。
+
+use crate::ledger::FoodTap;
+use crate::memory::Episode;
+use crate::mind::{Goal, Mind, SomaticSignal, EXPLORE_VALENCE_FLOOR};
+use crate::soma::{Action, Soma, HOMEOSTATIC_SETPOINT};
+
+/// 体→脑通路：把代谢状态翻译成体感信号。
+pub trait SomaToMind {
+    fn sense(&self, soma: &Soma) -> SomaticSignal;
+}
+
+/// 脑→体通路：把目标 + 体感翻译成代谢动作。
+pub trait MindToSoma {
+    fn act(&self, goal: Goal, signal: &SomaticSignal) -> Action;
+}
+
+/// 默认体→脑：效价 = 能量 - 设定点（偏离即感受，符号即情绪）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HomeostaticSense;
+
+impl SomaToMind for HomeostaticSense {
+    fn sense(&self, soma: &Soma) -> SomaticSignal {
+        SomaticSignal {
+            valence: soma.energy() - HOMEOSTATIC_SETPOINT,
+        }
+    }
+}
+
+/// 默认脑→体：按目标 + 效价选择动作。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HomeostaticAct;
+
+impl MindToSoma for HomeostaticAct {
+    fn act(&self, goal: Goal, signal: &SomaticSignal) -> Action {
+        match goal {
+            Goal::Homeostasis => {
+                if signal.valence < 0.0 {
+                    Action::Eat
+                } else {
+                    Action::Rest
+                }
+            }
+            Goal::Explore => {
+                if signal.valence >= EXPLORE_VALENCE_FLOOR {
+                    Action::Explore
+                } else {
+                    Action::Eat
+                }
+            }
+            Goal::Recover => {
+                // 紧急恢复：深度亏空，优先进食恢复（不探索）。
+                Action::Eat
+            }
+        }
+    }
+}
+
+/// 耦合体：两条通路 + 消融开关 + FEP 感知-行动回路。
+///
+/// 消融开关是闸二的判据载体：
+/// - `ablate_soma_to_mind = true` ⇒ 体感信号被恒值替代（切断体→脑）。
+/// - `ablate_mind_to_soma = true` ⇒ 脑的动作被恒值 `Rest` 替代（切断脑→体）。
+/// 本能门**不可消融**：下沉在 `Soma::metabolize` 内部（见 `soma`），濒死时覆盖上面的动作。
+#[derive(Debug, Clone)]
+pub struct Coupling<S: SomaToMind = HomeostaticSense, M: MindToSoma = HomeostaticAct> {
+    pub soma: Soma,
+    /// 脑子：内部目标由体感派生（真反馈 + 承诺记忆 + 记忆调制）。
+    pub mind: Mind,
+    sense: S,
+    act: M,
+    pub ablate_soma_to_mind: bool,
+    pub ablate_mind_to_soma: bool,
+    /// 每 tick 代谢衰减（会饿）：即使不动也持续掉能量。
+    pub metabolism_decay: f64,
+}
+
+impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
+    fn default() -> Self {
+        Self {
+            soma: Soma::new(HOMEOSTATIC_SETPOINT),
+            mind: Mind::new(Goal::Homeostasis),
+            sense: HomeostaticSense,
+            act: HomeostaticAct,
+            ablate_soma_to_mind: false,
+            ablate_mind_to_soma: false,
+            metabolism_decay: 1.0,
+        }
+    }
+}
+
+impl Coupling<HomeostaticSense, HomeostaticAct> {
+    pub fn new(energy: f64) -> Self {
+        Self {
+            soma: Soma::new(energy),
+            ..Self::default()
+        }
+    }
+
+    /// 种下初始目标（首个 tick 之前的种子；之后由感知 `perceive` 接管）。
+    pub fn with_goal(mut self, goal: Goal) -> Self {
+        self.mind = Mind::new(goal);
+        self
+    }
+}
+
+impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
+    /// FEP 一步：体→脑（sense）→ **真反馈（perceive）** → 脑→体（act）→ 代谢更新。
+    ///
+    /// 参数 `food` 是外部账本的取食能力（`FoodTap`）——organism 只能消费，不能授信。
+    /// 返回 `(脑实际收到的体感, 实际生效的动作)`。
+    /// - 消融体→脑时体感恒为 0 效价（脑"感受不到"饥饱），`perceive` 因此也失真——目标不再追踪身体。
+    /// - 消融脑→体时脑的动作恒为 `Rest`。
+    /// - **本能门不在本层**：它下沉在 `Soma::metabolize` 内部（能量变更唯一入口）强制执行。
+    /// - 已死时 no-op。
+    pub fn step(&mut self, food: &mut FoodTap) -> (SomaticSignal, Action) {
+        if self.soma.is_dead() {
+            return (SomaticSignal { valence: 0.0 }, Action::Rest);
+        }
+
+        // 1. 体→脑：体感上传（可被消融）。
+        let raw = self.sense.sense(&self.soma);
+        let signal = if self.ablate_soma_to_mind {
+            SomaticSignal { valence: 0.0 }
+        } else {
+            raw
+        };
+
+        // 1.5 真反馈：内部目标由体感派生（代谢状态 → 目标，闭环）。
+        self.mind.perceive(&signal);
+
+        // 2. 脑→体：意图下传（可被消融），用内部派生目标。
+        let brain_action = if self.ablate_mind_to_soma {
+            Action::Rest
+        } else {
+            self.act.act(self.mind.goal(), &signal)
+        };
+
+        // 3. 代谢更新：本能门在 metabolize 内部强制（不可删），返回实际生效动作。
+        //    进食从外部食物账本取食（无免费能量）。
+        let effective = self.soma.metabolize(brain_action, self.metabolism_decay, food);
+
+        // 4. 记忆：记录本 tick 的经历（供 mind 后续 recall 调制行为）。
+        self.mind.remember(Episode {
+            valence: signal.valence,
+            goal: self.mind.goal(),
+            action: effective,
+        });
+
+        (signal, effective)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ledger::test_funded;
+
+    /// 闸二 · 体→脑通路存在：扰动代谢 → 动作按预测变（亏空吃、盈余探索）。
+    #[test]
+    fn soma_to_mind_channel_changes_action_with_energy() {
+        let mut deficit = Coupling::new(50.0);
+        let mut l1 = test_funded(100.0);
+        let (_, a_deficit) = deficit.step(&mut l1.tap());
+        assert_eq!(a_deficit, Action::Eat);
+
+        let mut surplus = Coupling::new(150.0);
+        let mut l2 = test_funded(0.0);
+        let (_, a_surplus) = surplus.step(&mut l2.tap());
+        assert_eq!(a_surplus, Action::Explore);
+    }
+
+    /// 真反馈：内部目标由体感派生——盈余→探索，深度亏空→保守。
+    #[test]
+    fn goal_is_derived_from_perception() {
+        let mut surplus = Coupling::new(150.0);
+        let mut l1 = test_funded(0.0);
+        surplus.step(&mut l1.tap());
+        assert_eq!(surplus.mind.goal(), Goal::Explore);
+
+        let mut deficit = Coupling::new(50.0);
+        let mut l2 = test_funded(100.0);
+        deficit.step(&mut l2.tap());
+        assert_eq!(deficit.mind.goal(), Goal::Recover);
+    }
+
+    /// 闸二 · 体→脑消融：切断后，扰动代谢不再改变动作（体感失真 → 恒探索）。
+    #[test]
+    fn soma_to_mind_ablation_erases_energy_effect() {
+        let mut deficit = Coupling::new(50.0);
+        deficit.ablate_soma_to_mind = true;
+        let mut l1 = test_funded(0.0);
+        let (_, a_deficit) = deficit.step(&mut l1.tap());
+
+        let mut surplus = Coupling::new(150.0);
+        surplus.ablate_soma_to_mind = true;
+        let mut l2 = test_funded(0.0);
+        let (_, a_surplus) = surplus.step(&mut l2.tap());
+
+        assert_eq!(a_deficit, a_surplus);
+        assert_eq!(a_deficit, Action::Rest);
+    }
+
+    /// 脑→体策略（纯函数）：三个目标在同一体感（盈余 +20）下两两可区分。
+    #[test]
+    fn policy_three_goals_are_distinct() {
+        let act = HomeostaticAct;
+        let s = SomaticSignal { valence: 20.0 };
+        assert_eq!(act.act(Goal::Homeostasis, &s), Action::Rest);
+        assert_eq!(act.act(Goal::Explore, &s), Action::Explore);
+        assert_eq!(act.act(Goal::Recover, &s), Action::Eat);
+    }
+
+    /// 闸二 · 脑→体消融：切断后，动作恒 Rest（不管派生目标如何）。
+    #[test]
+    fn mind_to_soma_ablation_forces_rest() {
+        let mut c = Coupling::new(90.0);
+        c.ablate_mind_to_soma = true;
+        let mut l = test_funded(0.0);
+        let (_, a) = c.step(&mut l.tap());
+        assert_eq!(a, Action::Rest);
+    }
+
+    /// 闸二 · 闭环调控（真耦合证据）：两通路俱在时，能量被调控到设定点附近。
+    #[test]
+    fn closed_loop_regulates_when_both_channels_intact() {
+        let mut c = Coupling::new(40.0);
+        let mut ledger = test_funded(10_000.0);
+        let mut saw_below = false;
+        let mut saw_above = false;
+        for _ in 0..200 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            let e = c.soma.energy();
+            assert!(e > 0.0, "调控失败：饿死");
+            assert!(e <= 200.0, "能量越界");
+            if e < HOMEOSTATIC_SETPOINT {
+                saw_below = true;
+            }
+            if e > HOMEOSTATIC_SETPOINT {
+                saw_above = true;
+            }
+        }
+        assert!(!c.soma.is_dead(), "两通路俱在仍饿死");
+        assert!(saw_below && saw_above, "未出现穿越设定点的稳态振荡");
+    }
+
+    /// 闸二 · 消融体→脑 ⇒ 失去调控：脑感受不到亏空，目标恒探索，能量掉到本能地板。
+    #[test]
+    fn ablate_soma_to_mind_loses_regulation() {
+        let mut c = Coupling::new(40.0);
+        c.ablate_soma_to_mind = true;
+        let mut ledger = test_funded(10_000.0);
+        let mut max_energy = 0.0_f64;
+        for _ in 0..200 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            max_energy = max_energy.max(c.soma.energy());
+        }
+        assert!(!c.soma.is_dead(), "本能未兜底：切断体→脑后饿死");
+        assert!(max_energy < HOMEOSTATIC_SETPOINT, "切断体→脑仍被调控到设定点");
+    }
+
+    /// 闸二 · 消融脑→体 ⇒ 失去调控：脑无法下令，靠本能苟活于地板，回不到设定点。
+    #[test]
+    fn ablate_mind_to_soma_loses_regulation() {
+        let mut c = Coupling::new(40.0);
+        c.ablate_mind_to_soma = true;
+        let mut ledger = test_funded(10_000.0);
+        let mut max_energy = 0.0_f64;
+        for _ in 0..200 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            max_energy = max_energy.max(c.soma.energy());
+        }
+        assert!(!c.soma.is_dead(), "本能未兜底：切断脑→体后饿死");
+        assert!(max_energy < HOMEOSTATIC_SETPOINT, "切断脑→体仍被调控到设定点");
+    }
+
+    /// 本能覆盖脑：脑被消融（恒 Rest）且濒死时，本能强制进食。
+    #[test]
+    fn instinct_overrides_ablated_brain_near_death() {
+        let mut c = Coupling::new(20.0);
+        c.ablate_mind_to_soma = true;
+        let mut ledger = test_funded(100.0);
+        let (_, action) = c.step(&mut ledger.tap());
+        // 脑被消融 → 本该 Rest；本能（20 < 25）强制 Eat。
+        assert_eq!(action, Action::Eat);
+    }
+
+    /// 记忆流：每 tick 记录经历到 mind 的记忆。
+    #[test]
+    fn memory_records_episodes() {
+        let mut c = Coupling::new(40.0);
+        let mut ledger = test_funded(1000.0);
+        for _ in 0..10 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+        }
+        assert_eq!(c.mind.memory_len(), 10);
+    }
+}

@@ -1,0 +1,335 @@
+//! 脑子（mind）：会思考、有意图（内部目标由体感派生，带滞后 + 承诺记忆 + 记忆调制）。
+//!
+//! 本步落地三件事：
+//! - **真反馈 + 滞后**：目标由体感有状态派生（历史影响选择）。
+//! - **承诺记忆**：深度亏空打断后，重拾中断前的旧目标。
+//! - **记忆调制**（P6 的关键：记忆影响行为，打破闸一第②条）：想探索时，若记忆中有
+//!   "低效价下探索过"的经历，则更保守（降级稳态）——`recall` 进生产链路，不是死日志。
+//! 思想 / 审美 后置；"可遗传"待 evolve 的自复制/谱系。
+
+use crate::aesthetics::Aesthetics;
+use crate::generative::GenerativeModel;
+use crate::memory::{Episode, Memory};
+use crate::soma::Action;
+
+/// 探索下界：探索目标下，效价低于此才放弃探索。
+pub const EXPLORE_VALENCE_FLOOR: f64 = -20.0;
+/// 深度亏空阈值：效价低于此进入"恢复"（紧急进食恢复）。
+pub const RECOVER_VALENCE_FLOOR: f64 = -40.0;
+/// 稳态上界（滞后带）：稳态目标只有在效价升破此值才切到探索。
+pub const HOMEOSTASIS_HYSTERESIS_HIGH: f64 = 10.0;
+/// 恢复上界（滞后带）：恢复目标只有在效价升破此值才回升稳态。
+pub const RECOVER_HYSTERESIS_HIGH: f64 = -30.0;
+
+/// 体感信号（体→脑通路产物）：效价 = 能量偏离稳态的符号量。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SomaticSignal {
+    pub valence: f64,
+}
+
+/// 目标（脑的意图）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Goal {
+    /// 恢复稳态：亏空就吃，盈余就休。
+    Homeostasis,
+    /// 优先探索：轻微亏空也探索。
+    Explore,
+    /// 紧急恢复：深度亏空，优先进食恢复。
+    Recover,
+}
+
+/// 脑子：内部目标由体感有状态派生（带滞后 + 承诺记忆 + 记忆调制 + 前瞻预测 + 审美塑形探索）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mind {
+    goal: Goal,
+    /// 承诺：深度亏空打断前在追求的目标（中断后恢复）。
+    commitment: Option<Goal>,
+    /// 记忆流：历史经历（内容特异可检索，且调制行为）。
+    memory: Memory,
+    /// 上一 tick 的效价（用于思想：计算趋势、前瞻预测）。
+    last_valence: Option<f64>,
+    /// 上一 tick 的趋势（用于生成模型学习）。
+    last_trend: Option<f64>,
+    /// 审美：口味（风险厌恶），塑形探索下界。
+    aesthetics: Aesthetics,
+    /// 生成模型（FEP）：学到的动力学，用于前瞻预测（默认 inertia=1, action_gain=1 = 固定外推）。
+    generative: GenerativeModel,
+}
+
+impl Mind {
+    /// 以初始目标出生（首个 tick 之前的种子；之后由感知接管）。
+    /// 默认审美 = 风险厌恶 0（最冒险）；默认生成模型 = inertia 1 + action_gain 1（= 固定外推 v+trend）。
+    pub fn new(initial: Goal) -> Self {
+        Self {
+            goal: initial,
+            commitment: None,
+            memory: Memory::new(64),
+            last_valence: None,
+            last_trend: None,
+            aesthetics: Aesthetics::new(0.0),
+            generative: GenerativeModel::new(1.0, 1.0),
+        }
+    }
+
+    /// 生成模型（观测/测试用）：脑的动力学模型，会随预测误差学习。
+    pub fn generative(&self) -> &GenerativeModel {
+        &self.generative
+    }
+
+    /// 设定审美口味（风险厌恶越高越谨慎、越不敢探索）。
+    pub fn with_aesthetics(mut self, aesthetics: Aesthetics) -> Self {
+        self.aesthetics = aesthetics;
+        self
+    }
+
+    /// 记录一段经历（供后续 recall 调制行为）。
+    pub fn remember(&mut self, episode: Episode) {
+        self.memory.record(episode);
+    }
+
+    /// 记忆条数（测试/观测用）。
+    pub fn memory_len(&self) -> usize {
+        self.memory.len()
+    }
+
+    /// 探索下界（审美调制）：风险厌恶越高，下界越高（越不敢在低效价探索）。
+    /// λ=0 → 基础下界 `EXPLORE_VALENCE_FLOOR`（-20）；λ 每 +1，下界 +20。
+    pub fn explore_floor(&self) -> f64 {
+        EXPLORE_VALENCE_FLOOR + self.aesthetics.risk_aversion * 20.0
+    }
+
+    /// 有状态的真反馈 + 承诺记忆 + 记忆调制 + 前瞻预测：
+    /// 1. 深度亏空 ⇒ 紧急恢复，并记住中断前的承诺。
+    /// 2. 脱离深度亏空 ⇒ 先重拾承诺（中断后恢复旧目标）。
+    /// 3. 正常 ⇒ 用**预测效价**（思想：趋势外推）带滞后派生；记忆调制（语义查询）。
+    pub fn perceive(&mut self, signal: &SomaticSignal) {
+        let v = signal.valence;
+
+        // 思想（前瞻）：追踪趋势。
+        let trend = self.last_valence.map_or(0.0, |last| v - last);
+
+        // 学习（变分推理）：上一 tick 的预测误差 → 更新生成模型。
+        if let (Some(last_v), Some(last_trend)) = (self.last_valence, self.last_trend) {
+            self.generative.learn(last_v, last_trend, v, 0.001);
+        }
+
+        // 预测：学到的生成模型（默认 inertia=1, action_gain=1 = 固定外推 v+trend）。
+        let predicted = self.generative.predict(v, trend);
+
+        self.last_valence = Some(v);
+        self.last_trend = Some(trend);
+
+        // 深度亏空用当前效价（当务之急，不看预测）。
+        if v < RECOVER_VALENCE_FLOOR {
+            if self.goal != Goal::Recover {
+                self.commitment = Some(self.goal);
+            }
+            self.goal = Goal::Recover;
+            return;
+        }
+        if let Some(prior) = self.commitment.take() {
+            self.goal = prior;
+            return;
+        }
+
+        // 用预测效价做目标派生（前瞻，而非只看当前），探索下界由审美塑形。
+        let predicted_signal = SomaticSignal { valence: predicted };
+        let floor = self.explore_floor();
+        let mut goal = Self::derive_goal(self.goal, &predicted_signal, floor);
+        // 记忆调制（语义查询）：想探索，但记忆中有"低效价探索过"的危险经历 → 更保守。
+        if goal == Goal::Explore {
+            if self
+                .memory
+                .any(|e| e.action == Action::Explore && e.valence < 0.0)
+            {
+                goal = Goal::Homeostasis;
+            }
+        }
+        self.goal = goal;
+    }
+
+    pub fn goal(&self) -> Goal {
+        self.goal
+    }
+
+    /// 纯函数：由「当前目标 + 效价 + 探索下界」派生下一目标（带滞后带）。
+    /// 探索下界由审美塑形（见 `explore_floor`）。
+    pub fn derive_goal(current: Goal, signal: &SomaticSignal, explore_floor: f64) -> Goal {
+        let v = signal.valence;
+        match current {
+            Goal::Explore => {
+                if v < explore_floor {
+                    Goal::Homeostasis
+                } else {
+                    Goal::Explore
+                }
+            }
+            Goal::Homeostasis => {
+                if v < RECOVER_VALENCE_FLOOR {
+                    Goal::Recover
+                } else if v > HOMEOSTASIS_HYSTERESIS_HIGH {
+                    Goal::Explore
+                } else {
+                    Goal::Homeostasis
+                }
+            }
+            Goal::Recover => {
+                if v > RECOVER_HYSTERESIS_HIGH {
+                    Goal::Homeostasis
+                } else {
+                    Goal::Recover
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aesthetics::Aesthetics;
+
+    #[test]
+    fn goal_is_copy_and_comparable() {
+        let g = Goal::Homeostasis;
+        let g2 = g; // Copy
+        assert_eq!(g, g2);
+        assert_ne!(Goal::Explore, Goal::Recover);
+    }
+
+    /// 滞后：探索中，效价 -10（在带内，未跌破 -20）不切换。
+    #[test]
+    fn hysteresis_prevents_flapping() {
+        let mut m = Mind::new(Goal::Explore);
+        m.perceive(&SomaticSignal { valence: -10.0 });
+        assert_eq!(m.goal(), Goal::Explore);
+        m.perceive(&SomaticSignal { valence: -30.0 });
+        assert_eq!(m.goal(), Goal::Homeostasis);
+    }
+
+    /// 承诺记忆：探索被打断（深度亏空→恢复）后，重拾探索。
+    #[test]
+    fn commitment_resumes_after_interruption() {
+        let mut m = Mind::new(Goal::Explore);
+        m.perceive(&SomaticSignal { valence: -50.0 });
+        assert_eq!(m.goal(), Goal::Recover);
+        m.perceive(&SomaticSignal { valence: -20.0 });
+        assert_eq!(m.goal(), Goal::Explore);
+    }
+
+    /// 承诺用后即清。
+    #[test]
+    fn commitment_cleared_after_resume() {
+        let mut m = Mind::new(Goal::Explore);
+        m.perceive(&SomaticSignal { valence: -50.0 });
+        m.perceive(&SomaticSignal { valence: -20.0 });
+        assert_eq!(m.goal(), Goal::Explore);
+        m.perceive(&SomaticSignal { valence: -50.0 });
+        assert_eq!(m.goal(), Goal::Recover);
+    }
+
+    /// 记忆调制（记忆影响行为）：有"低效价探索过"的记忆 → 抑制探索，更保守。
+    #[test]
+    fn memory_modulates_behavior() {
+        let mut m = Mind::new(Goal::Explore);
+        m.remember(Episode {
+            valence: -10.0,
+            goal: Goal::Explore,
+            action: Action::Explore,
+        });
+        m.perceive(&SomaticSignal { valence: 20.0 });
+        assert_eq!(m.goal(), Goal::Homeostasis); // 被记忆抑制探索
+
+        // 对照：空记忆 → 正常探索。
+        let mut m2 = Mind::new(Goal::Explore);
+        m2.perceive(&SomaticSignal { valence: 20.0 });
+        assert_eq!(m2.goal(), Goal::Explore);
+    }
+
+    /// 记忆可遗传（拉马克继承）：子代继承亲代记忆，行为受亲代经历影响（闸一第②条反面）。
+    #[test]
+    fn memory_is_heritable() {
+        // 亲代有"低效价探索过"的记忆。
+        let mut parent = Mind::new(Goal::Explore);
+        parent.remember(Episode {
+            valence: -10.0,
+            goal: Goal::Explore,
+            action: Action::Explore,
+        });
+
+        // 子代继承亲代记忆（克隆）。
+        let mut offspring = parent.clone();
+        offspring.perceive(&SomaticSignal { valence: 20.0 });
+        assert_eq!(offspring.goal(), Goal::Homeostasis); // 被继承记忆抑制探索
+
+        // 对照：无记忆的"野生"子代正常探索。
+        let mut naive = Mind::new(Goal::Explore);
+        naive.perceive(&SomaticSignal { valence: 20.0 });
+        assert_eq!(naive.goal(), Goal::Explore);
+    }
+
+    /// 前瞻（思想）：追踪效价趋势，用预测效价提前行动——当前仅 -10（本不该切），
+    /// 但趋势 -20 预测 -30 → 提前转稳态。
+    #[test]
+    fn anticipation_acts_before_deficit() {
+        let mut m = Mind::new(Goal::Explore);
+        m.perceive(&SomaticSignal { valence: 10.0 }); // 盈余基线
+        m.perceive(&SomaticSignal { valence: -10.0 }); // 趋势 -20 → 预测 -30
+        // 当前 -10 > -20（探索下界），本该继续探索；但预测 -30 < -20 → 提前转稳态。
+        assert_eq!(m.goal(), Goal::Homeostasis);
+    }
+
+    /// 生成模型进因果链：默认 = 固定外推（inertia=1, action_gain=1），且随预测误差学习（参数漂移）。
+    #[test]
+    fn mind_uses_learnable_generative_model() {
+        let mut m = Mind::new(Goal::Homeostasis);
+        assert_eq!(m.generative().inertia, 1.0);
+        assert_eq!(m.generative().action_gain, 1.0);
+
+        // 喂入非纯线性轨迹，模型参数会漂移（学习）。
+        let mut v = 20.0;
+        for i in 0..100 {
+            m.perceive(&SomaticSignal { valence: v });
+            v = 0.9 * v + (i % 2) as f64 - 0.5;
+        }
+        // 模型已从默认(1,1)漂移（说明它学习了）。
+        assert!(
+            m.generative().inertia != 1.0 || m.generative().action_gain != 1.0,
+            "生成模型未学习：inertia={} action_gain={}",
+            m.generative().inertia,
+            m.generative().action_gain
+        );
+    }
+
+    /// 深度亏空（从稳态）进入恢复。
+    #[test]
+    fn deep_deficit_enters_recover() {
+        assert_eq!(
+            Mind::derive_goal(Goal::Homeostasis, &SomaticSignal { valence: -50.0 }, EXPLORE_VALENCE_FLOOR),
+            Goal::Recover
+        );
+    }
+
+    /// 审美塑形探索：冒险者（λ=0）低效价仍探索，谨慎者（λ=2）不敢探索。
+    #[test]
+    fn aesthetics_shapes_exploration() {
+        // 冒险者：λ=0，探索下界 = -20，效价 -15 仍探索。
+        let mut adv = Mind::new(Goal::Explore).with_aesthetics(Aesthetics::new(0.0));
+        adv.perceive(&SomaticSignal { valence: -15.0 });
+        assert_eq!(adv.goal(), Goal::Explore);
+
+        // 谨慎者：λ=2，探索下界 = 20，效价 -15 不探索（转稳态）。
+        let mut caut = Mind::new(Goal::Explore).with_aesthetics(Aesthetics::new(2.0));
+        caut.perceive(&SomaticSignal { valence: -15.0 });
+        assert_eq!(caut.goal(), Goal::Homeostasis);
+    }
+
+    /// 显著盈余（从稳态）进入探索。
+    #[test]
+    fn clear_surplus_enters_explore() {
+        assert_eq!(
+            Mind::derive_goal(Goal::Homeostasis, &SomaticSignal { valence: 20.0 }, EXPLORE_VALENCE_FLOOR),
+            Goal::Explore
+        );
+    }
+}

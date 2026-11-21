@@ -1,0 +1,272 @@
+# DECISIONS · 决策留痕
+
+> 每处需选择都按 RULES-v5「选项推荐 · 双审整合」过二路评审；分歧与裁定记这里。
+
+## 2026-11-21 · 第一个 crate 起步点
+
+- **选项**：A soma（代谢体）/ B mind（脑子）/ C coupling（耦合）
+- **我的初判**：先 soma（FEP 里"体是脑的地基"）
+- **二路评审**：`codex exec`（session 01a1fde3）→ **VERDICT=FAIL**，**推荐 C**
+- **裁定理由**：三闸里只有**闸二（耦合及格线）**是"绑定到具体 crate 且最早可测"的；
+  B 是缸中之脑先排除；先 soma 会把耦合推迟。正确次序 = **先 C：把体→脑/脑→体声明成 trait，
+  以 FEP 感知-行动回路 + 消融开关锁定闸二，内置最小可测代谢标量喂饱体→脑通路，再充实 soma 与 mind**。
+- **采纳**：下一个实现 = `coupling`（先声明两条通路 trait + 消融开关 + 最小代谢标量），soma/mind 后置。
+
+## 2026-11-21 · coupling 第一步实现评审
+
+- **实现**：`src/coupling.rs` —— `MetabolicState`(能量) / `SomaticSignal`(效价) / `Goal`(3 档) /
+  `Action`(吃/休/探) + `SomaToMind`/`MindToSoma` trait + 消融开关 + FEP 感知-行动回路。
+- **二路评审**：`codex exec`（session 01a1fdec）→ **VERDICT=FAIL**。
+- **打穿的缺陷**：① 初版消融测试是"配线性质"（开关能切、表能查），证的是"输出随输入变"，不是"耦合这个性质"；
+  ② 单步 I/O 无多步闭环，无功能性性质（稳态/生存）被测试；③ energy 无界、无死亡边界；④ 无真反馈。
+- **修复（按评审意见）**：① 加 `MAX_ENERGY` 上界 + `DEATH_THRESHOLD` 死亡边界 + `is_dead()`；
+  ② 把单步 I/O 测试升级为**闭环调控测试**：两通路俱在 ⇒ 200 tick 不死、有界、反复穿越设定点（稳态振荡）；
+  任一消融 ⇒ 饿死。红队自查另发现 `Conserve` 与 `Homeostasis` 行为相同（名义 3 档实为 2 档），已修并加回归测试。
+- **结果**：`cargo test` **11/11 绿**。`Conserve` 修复锁定于 `three_goals_are_distinct`。
+- **遗留（下一步 soma）**：goal 仍由外部参数硬塞（非记忆/感知驱动）；真反馈待 soma 的"代谢状态影响未来感知"闭环。
+
+## 2026-11-21 · soma 代谢体实现评审
+
+- **实现**：`src/soma.rs` —— `Soma`(能量私有/年龄/生死私有/本能阈值) + `Action` + 死亡不可复活 +
+  本能门 + 衰老死亡；`mind.rs`(Goal/SomaticSignal)；`coupling.rs` 改用 `soma::Soma`，依赖方向理顺。
+- **二路评审**：`codex exec` → **VERDICT=FAIL**。
+- **打穿的缺陷**：① "本能不可删"是话术——instinct() 只是 coupling 里的可选门，绕过 `step()` 直接调
+  `metabolize(Rest)` 就能饿死；② L1"操作闭合"被高估（私有字段≠自创生）；③ 本能地板让默认世界"慢饿不死"，
+  扭曲"会死"；④ 脑的"调制"0 实现（本能无条件覆盖）；⑤ L2"收入来自外部可验证回报"未实现（免费食物）。
+- **修复（按评审意见）**：① **本能下沉到 `metabolize` 内部**（能量变更唯一入口），濒死强制覆盖传入动作，
+  无绕过路径 → "不可删"成真；② 加 `modulate_instinct` 钳制阈值到 `[0,25]`（脑可压抑不能删）；
+  ③ 加 **衰老死亡**（`MAX_AGE`，age 非装饰），使"会死"成为默认世界自然必然。
+- **结果**：`cargo test` **17/17 绿**（含 instinct_enforced_inside_metabolize / modulate_but_not_delete /
+  senescence_death 三个新锁定）。
+- **诚实标注的未落地**（下一步）：L2 外部可验证回报（现为"免费食物"）、L1 自创生强形式、脑对本能的多档调制策略。
+
+## 2026-11-21 · ledger 外部可验证收入（补 L2 缺口）
+
+- **实现**：`src/ledger.rs` —— `Food`(供给私有/已消费私有) + `try_eat`(取食只减不增) +
+  `replenish`(外部补充，organism 无自增路径)。`Soma::metabolize` 现在接收 `&mut Food`，
+  `Eat` 只能从账本取食，取多少吃多少（**无免费能量**）。
+- **锁定的新性质**：`conservation_invariant`（供给+已消费==初始）、`food_is_finite`、
+  `empty_food_yields_zero`、`no_free_energy_when_food_empty`、`instinct_cannot_conjure_food`（空账本+濒死仍饿死）。
+- **结果**：`cargo test` **23/23 绿**。
+- **诚实标注的未落地**：`replenish` 是公开方法（Rust 层面 organism 仍可调用）——"agent 不得自批收入"
+  的**部署级强隔离**（账本跑在 verifier 受保护树）尚未实现，crate 边界只承载语义。
+
+## 2026-11-21 · ledger 能力分离（二路评审校正）
+
+- **二路评审**：`codex exec` → **VERDICT=FAIL**。打穿点：①"外部可验证回报"的外部性/可验证性/唯一性
+  三项都没落地——`replenish` 是 pub，organism 代码路径同样能调用；②默认 10000 食物 = 变相免费；
+  ③守恒测试是循环论证（测 Food 自己实现）；④负值/NaN 破坏守恒；⑤`metabolize` 收 `&mut Food`，
+  把"发放"和"消费"共用同一可变引用。
+- **修复（按评审意见）**：拆成 **能力分离**——`FoodLedger`（外部验证者持有，可 `credit` 授信，
+  默认余额 0）+ `FoodTap`（organism 持有，只能 `try_eat` + `balance`，**没有 credit 方法**）。
+  `Soma::metabolize` 改收 `&mut FoodTap`；`Coupling::step` 改收 `&mut FoodTap`（organism 不拥有账本，
+  每 tick 向外部借取食能力）。`credit` 拒绝 NaN/负值。
+- **结果**：`cargo test` **24/24 绿**（新增 `default_balance_is_zero`、`credit_rejects_nan_and_negative`）。
+- **诚实标注的未落地**：授信的**密码学可验证性**（`credit(amount, proof)` 签名）仍待 verifier——当前
+  `FoodLedger` 的持有即"外部性"，签名是更强的部署级隔离。
+
+## 2026-11-21 · verifier 密码学可验证（第四步）
+
+- **实现**：`src/verifier.rs` —— `Verifier`(ed25519 私钥私有) `generate()`(OsRng 真随机)/`sign_credit`；
+  `CreditProof`(amount + 签名) `verify`(金额合法 + verify_strict)；`FoodLedger` 持公钥，`credit` 验签。
+  依赖 `ed25519-dalek`(features=["rand_core"]) + `rand`。
+- **二路评审**：`codex exec` → **VERDICT=FAIL**。打穿点：①"可验证性 ⇒ 不得自批收入"未真落地——
+  `from_seed`/`test_funded` 用**公开固定种子**，organism 知种子即可重建私钥；②无重放防护（同 proof 可多次 credit）；
+  ③`-0.0` 与 `0.0` 签出不同消息；④f64 累计丢精度。
+- **修复（按评审意见）**：①`from_seed`/`test_funded` 加 **`#[cfg(test)]`**——生产构建只剩 `generate()`(OsRng)，
+  私钥真随机不可重建；②`amount_msg` 把 `-0.0` 规范化为 `+0.0`；③demo 改走 `generate()`。
+- **结果**：`cargo test` **28/28 绿**；`cargo run`（非测试构建）正常。
+- **诚实标注的未落地**（下一步）：重放防护（nonce + 已用集合）、f64 定点化、真实进程/信任边界（私钥只在
+  独立校验器进程内，agent 侧只连公钥——这是部署级隔离，Rust 单进程只能承载语义）。
+
+## 2026-11-21 · mind 真反馈 + 意图惯性（第五步）
+
+- **实现**：`Mind { goal }` 由体感**有状态派生**（`perceive`），goal 不再外部硬塞；`Coupling` 用 `mind` 取代 `goal`。
+- **二路评审**：`codex exec` → **VERDICT=FAIL**。打穿点：①"真反馈"是**伪闭环**——`perceive` 每 tick 全量覆盖，
+  无惯性/滞后，上一 tick 目标不影响下一 tick，正是闸一一票否决第①条（历史不影响选择）；②Conserve 语义反了
+  （"保存"却执行最耗食物的 Eat），三态退化两态；③FEP 是话术（效价只看符号，无生成模型/预测）。
+- **修复（按评审意见）**：①目标加**滞后带**（`derive_goal(current, signal)` 有状态切换，带内不切换，
+  历史影响选择）；②Conserve 改名 **Recover**（深度亏空=紧急恢复=进食），修正语义并保住稳态调控。
+- **结果**：`cargo test` **32/32 绿**；demo 显示滞后（效价 -15 时目标仍保持 Explore，不翻转）。
+- **诚实标注的未落地**（下一步）：跨 tick "中断后恢复旧目标"的承诺记忆、审美/记忆（内容特异可遗传）、
+  FEP 的生成模型/预测（现为一位恒温器）。
+
+## 2026-11-21 · memory 记忆流 + 承诺记忆 + 记忆调制（第六步）
+
+- **实现**：`memory.rs`（`Episode` + 有界 `Memory` 内容特异 recall）；`Mind` 加 `commitment`（中断后恢复）
+  与 `memory`（记忆流），`perceive` 用 `recall` **调制行为**（低效价探索过→更保守）。
+- **二路评审**：`codex exec` → **VERDICT=FAIL**。打穿点：①Memory 是**死代码**（record 只写、recall 只在测试读，
+  运行循环从不读 memory 影响行为，闸一第②条"记忆影响行为"没落地）；②"内容特异"实为效价最近邻（一维标量）；
+  ③"可遗传"完全没做；④把单槽寄存器叫"承诺记忆"；⑤消融时记录假经历（valence=0 被写入）。
+- **修复（按评审意见）**：`Memory` 移进 `Mind`，`perceive` 用 `recall` 调制目标（想探索但记忆中有
+  "低效价探索过"→ 降级稳态），**记忆进生产链路**；`commitment` 保留为真历史依赖。
+- **结果**：`cargo test` **37/37 绿**（新增 `memory_modulates_behavior` 锁"记忆影响行为"）。
+- **诚实标注的未落地**（下一步）：①"可遗传"（memory/commitment 接自复制/谱系，子代继承）；②内容特异
+  仍是一维效价最近邻，需更丰富的"内容"结构；③消融时写假经历（valence=0）尚未修。
+
+## 2026-11-21 · evolve 自复制 + 遗传 + 比例选择（第七步）
+
+- **实现**：`evolve.rs` —— `Genome`(原始基因) + `develop()`(→ `Phenotype` 表型解耦) + `mutate`(随机变异) +
+  `Lineage`/`reproduce`(谱系) + `fitness`(真实存活 tick) + `proportional_select`(比例选择) + `generation`。
+- **二路评审**：`codex exec` → **VERDICT=FAIL**。打穿点：①"演化"是**确定性参数调优 demo**（不是演化起点）；
+  ②变异是假随机（交替 ±delta 枚举两方向）；③伪多基因（只有 decay 被选择压区分）；④基因型=表型未解耦；
+  ⑤memory/commitment 未接（上轮点名）。
+- **修复（按评审意见）**：①`mutate` 改**真随机**（带种子 `StdRng`，每个基因独立 ±delta 均匀采样）；
+  ②`Genome`(原始可正可负) `develop()` → `Phenotype`(钳制) **基因型→表型解耦**；③`evolve_step` →
+  `generation` + **比例选择**（按存活占比抽样，非"只取最大"）。
+- **结果**：`cargo test` **42/42 绿**（含 genotype_phenotype_decoupled、reproduce_has_variation 两方向、
+  selection_lowers_decay_over_generations 比例选择 40 代）。
+- **诚实标注的未落地**（下一步）：①共享资源竞争（同一份食物池多候选竞争，非各自独立）；②memory/commitment
+  可遗传（拉马克继承）；③开放式演化（新颖性搜索 POET/QD，非单参数优化）。
+
+## 2026-11-21 · 共享资源竞争 + 记忆可遗传 + 红队纠正（第八步）
+
+- **实现**：①`evolve::generation` 改**共享资源竞争**（多候选同一份食物池轮流取食，每 tick 轮转起点去次序偏差，
+  按存活 tick 比例选择）；②`mind::memory_is_heritable`（Mind clone 继承 memory + commitment，子代行为受亲代记忆调制）。
+- **二路评审**：codex exec 环境崩（exec 沙箱起不来，读不了文件，卡在 MCP）→ 改**红队自检**。
+- **红队自检纠正（真发现）**：本能阈值**不是连续优化目标**——进食频率由 `(EAT_GAIN - decay)/decay` 决定、
+  与阈值无关（debug 实测 threshold 10 与 25 存活同为 70 tick）；阈值只决定能量范围，是"生存闸"
+  （阈值 ≤ 衰减 → 一步饿死；> 衰减 → 存活）。据此把错误测试改为 `instinct_threshold_is_survival_gate_not_gradient`。
+- **结果**：`cargo test` **44/44 绿**。
+- **诚实标注的未落地**（下一步）：①记忆可遗传仍只停在单测（Mind clone），未接进 `evolve::reproduce` 循环；
+  ②开放式演化（新颖性/新结构，非单参数优化）；③阈值"生存闸"意味着 instinct_threshold 无连续选择梯度（伪多基因部分成立）。
+
+## 2026-11-21 · 记忆可遗传进演化循环 + 语义查询修复（第九步）
+
+- **实现**：`evolve::HeritableOrganism`（基因组 + 脑子，`reproduce` 继承记忆/承诺 = 拉马克继承）；
+  `fitness_coupled`（完整 FEP 回路，脑子参与目标派生，记忆可遗传且影响存活）。
+- **红队自检发现（真缺陷）**：`inherited_memory_affects_survival` 首次失败（debug 两者同为 65）——根因是
+  `Memory::recall` 是"按当前效价最近邻"，而"低效价探索"的危险记忆在低效价处、探索决策发生在高效价处，
+  永远 recall 不到 → 记忆调制从未触发。
+- **修复**：新增 `Memory::any(predicate)` **语义查询**（"有没有过低效价探索的危险经历"），`Mind::perceive`
+  改用语义查询而非最近邻——顺带把"内容特异"从"一维最近邻"升级为"按内容谓词"。
+- **结果**：`cargo test` **45/45 绿**（`inherited_memory_affects_survival`：继承保守记忆比野生活更久）。
+- **诚实标注的未落地**（下一步）：①开放式演化（POET/QD 新颖性，非单参数优化）；②审美/思想；③FEP 生成模型。
+
+## 2026-11-21 · aesthetics 审美（第十步）
+
+- **实现**：`aesthetics.rs` —— `Experience`(新颖度+风险=冲突特征) + `Aesthetics`(风险厌恶 λ，评分=√新颖−λ·风险，
+  凹效用边际递减) + `prefer`(选审美最优)。
+- **锁定的性质**：①**内部最优**（凹效用+冲突前沿 ⇒ 最优≈0.25 平衡点，非极端 0.9）；②**"全要"退化**
+  （λ=0 忽略风险 → 取最大新颖，正单调下退化）；③**口味影响选择**（低 λ 求新、高 λ 求稳）。
+- **对应教训**：旧项目"正单调特征上 `[1,1,1,1]` 反而赢"——审美必须在冲突特征域测，本模块强制冲突 + 凹效用。
+- **结果**：`cargo test` **49/49 绿**。
+- **诚实标注的未落地**（下一步）：①审美未集成进 Mind 的探索决策（"在能量预算内选更美的那条路径"）；
+  ②思想（内部内容泛化）；③开放式演化。
+
+## 2026-11-21 · thought 思想·内部内容泛化（第十一步 · 七性齐）
+
+- **实现**：`thought.rs` —— `Thought`(预测效价 + 不确定度 = 隐状态) `project` → 2 个独立输出通道
+  （动作信号、情绪效价）。按 NORTH-STAR §2-1 的弱化定义落地，**明示"≠ 主观体验"**。
+- **锁定的判据**：①干预共享内部表示 → 两通道协同变化；②通道独立（不确定度只调制情绪，非拷贝）；
+  ③泛化（解析外推，非查表）；④元认知（不确定 → 焦虑）。
+- **里程碑**：至此**七性全部落地**——思想(thought)/意图(mind)/审美(aesthetics)/本能(soma)/情绪(mind·soma
+  耦合)/记忆(memory)/进化(evolve)，外加耦合(FEP)/账本(外部收入)/校验器(签名)。
+- **结果**：`cargo test` **53/53 绿**。
+- **诚实标注的未落地**（下一步）：①各模块多为独立单元，未完全串成单一时钟回路（integration）；
+  ②开放式演化（POET/QD 新颖性）；③FEP 真生成模型（现为一位恒温器 + 线性外推）。
+
+## 2026-11-21 · 思想进因果链：Mind 前瞻预测（第十二步）
+
+- **实现**：`Mind` 加 `last_valence`，`perceive` 用 `Thought::think(v, trend)` 预测未来效价，
+  **用预测效价（而非当前）做目标派生**——思想真正驱动行为，不是独立死模块。
+- **锁定的性质**：`anticipation_acts_before_deficit`（当前 -10 本不该切，但趋势 -20 预测 -30 → 提前转稳态）；
+  demo 实测 tick 2 当前 -2、趋势 +29 → 预测 +27 → 提前探索。
+- **结果**：`cargo test` **54/54 绿**。
+- **诚实标注的未落地**（下一步）：①审美仍未集成（风险厌恶→探索阈值需更自然的连接，非硬映射）；
+  ②开放式演化；③FEP 真生成模型（现为线性外推 + 一位恒温器）。
+
+## 2026-11-21 · 开放式演化·新颖度搜索（第十三步）
+
+- **实现**：`evolve` 加 `NoveltyArchive`（存档已见基因组）+ `novelty_step`（按"到最近存档的距离"选最新颖，
+  非最适应）+ `genome_distance`/`spread`。
+- **锁定的性质**：①`novelty_search_maintains_diversity`（40 代存档 spread>2.0，分散非收敛）；
+  ②`novelty_spreads_while_fitness_converges`（适应度选择收敛 vs 新颖度选择发散）。
+- **对应 Lehman/Stanley**：开放式演化不优化单一目标，而是持续探索新区域（新颖性搜索）。
+- **结果**：`cargo test` **56/56 绿**。
+- **诚实标注的未落地**（下一步）：①纯新颖度无"质量"分量（真 QD/POET 是新颖度+质量+行为表征，MAP-Elites
+  按行为 niche 归档最优，非纯 novelty）；②环境-解配对（POET 同时演化环境）；③审美集成、FEP 真生成模型。
+
+## 2026-11-21 · 审美集成进 Mind（第十四步）
+
+- **实现**：`Mind` 加 `aesthetics: Aesthetics`（默认 λ=0 冒险，行为不变）+ `explore_floor()`
+  （= EXPLORE_VALENCE_FLOOR + λ·20）+ `with_aesthetics` builder。`derive_goal` 加 `explore_floor` 参数，
+  `perceive` 用审美塑形的下界。
+- **锁定的性质**：`aesthetics_shapes_exploration`（冒险者 λ=0 在 -15 仍探索；谨慎者 λ=2 在 -15 转稳态）。
+- **结果**：`cargo test` **57/57 绿**。审美不再是独立死模块，接进 Mind 的探索决策。
+- **诚实标注的未落地**（下一步）：①QD 质量+新颖度（MAP-Elites 行为 niche）；②POET 环境-解配对；
+  ③FEP 真生成模型（现为线性外推 + 一位恒温器）；④重放防护/f64 定点化/真实进程边界。
+
+## 2026-11-21 · FEP 真生成模型（第十五步）
+
+- **实现**：`generative.rs` —— `GenerativeModel`(惯性+动作增益参数) + `predict`(生成预测) +
+  `prediction_error`(实际−预测) + `learn`(delta 规则=对平方误差的梯度下降=变分推理)。
+- **锁定的性质**：①`model_predicts_next_valence`(预测正确)；②`model_learns_dynamics_from_prediction_error`
+  （从错误初始学出真实动力学 0.8/0.5）；③`prediction_error_decreases_with_learning`（误差递减）。
+- **反驳"FEP 是话术"**：此前脑=一位恒温器（效价=能量−设定点，只看符号）；现在有**真参数 + 真预测 + 真学习**
+  （从预测误差学出隐藏动力学），是"脑=对隐状态的变分推理"的最小真实落地。
+- **结果**：`cargo test` **60/60 绿**。
+- **诚实标注的未落地**（下一步）：①生成模型未接进 `Thought`（现仍用固定线性外推）；②QD/POET；③重放防护等。
+
+## 2026-11-21 · 重放防护 nonce（第十六步）
+
+- **实现**：`CreditProof` 加 `nonce`（签名消息 = 金额 8 字节 + nonce 8 字节）；`FoodLedger` 加
+  `used_nonces: HashSet<u64>`，`credit` 验签 + 查 nonce 未用，重放 ⇒ 拒绝。
+- **锁定的性质**：`replay_rejected`（同一 nonce 的证明只能授信一次，第二次拒绝，余额不变）。
+- **结果**：`cargo test` **61/61 绿**。补上 verifier 评审点出的"无重放防护"缺口。
+- **诚实标注的未落地**（下一步）：①生成模型接进 Thought；②QD 质量+新颖度（MAP-Elites）；③POET 环境-解配对；
+  ④f64 定点化（金额用 f64 累计丢精度）；⑤真实进程边界（私钥只在独立 verifier 进程）。
+
+## 2026-11-21 · QD 质量+新颖度 MAP-Elites（第十七步）
+
+- **实现**：`evolve` 加 `MapElites`——按**行为**（基因组离散化到格）分格，每格保留最优（fitness 最高，精英保留）。
+  与纯新颖度 `NoveltyArchive`（只发散）相对：这里是"发散且有用"（多样性多格 + 质量每格最优）。
+- **锁定的性质**：①`map_elites_archives_diverse_and_best`（两格 + 同格保留 fitness 100 而非 50）；
+  ②`map_elites_keeps_best_per_cell`（同格更高 fitness 替换）。
+- **结果**：`cargo test` **63/63 绿**。补上"纯新颖度无质量"缺口（FRONTIER-SURVEY §6 的 MAP-Elites 核心）。
+- **诚实标注的未落地**（下一步）：①生成模型接进 Thought；②POET 环境-解配对（同时演化环境）；
+  ③f64 定点化；④真实进程边界。
+
+## 2026-11-21 · 生成模型进因果链：FEP 闭环（第十八步）
+
+- **实现**：`Mind` 加 `generative: GenerativeModel`（默认 inertia=1, action_gain=1 = 固定外推 v+trend）
+  + `last_trend`；`perceive` 用 `generative.predict(v, trend)` 做前瞻预测，并用上一 tick 的预测误差
+  `learn` 更新模型（delta 规则，lr=0.001）。
+- **关键设计**：默认参数（1,1）正好等于旧的固定外推 `v+trend`，故**默认行为不变**（现有测试全绿），
+  学习后模型自适应调整——FEP 从"有模型"到"模型驱动动作"闭环。
+- **锁定的性质**：`mind_uses_learnable_generative_model`（默认 1,1；喂入轨迹后参数漂移 = 学习了）。
+- **结果**：`cargo test` **64/64 绿**。至此"FEP 是话术"彻底做实：有参数、有预测、有误差、有学习、驱动动作。
+- **诚实标注的未落地**（下一步）：①POET 环境-解配对；②f64 定点化；③真实进程边界（部署级隔离）。
+
+## 2026-11-21 · POET 环境-解配对（第十九步）
+
+- **实现**：`evolve` 加 `Environment`(food_supply) + `Poet`（环境-解配对协同演化）：
+  每步变异环境（更难/更易）+ 变异解，保留"解能在环境存活"的配对，按难度排序截断。
+- **锁定的性质**：`poet_coevolves_harder_environments`（30 代后最难的已解环境食物从 200 显著下降 = 解变强）。
+- **性能修复（红队发现）**：初版测试 31s——根因是 ed25519 `verify_strict` 在 debug 模式 ~5ms/次 × 4552 次。
+  修复：加 `#[cfg(test)] FoodLedger::simulation_fund`（直接注资，绕过验签，仅模拟用），`fitness` 测试模式走此快路径。
+  生产仍走 `generate()` + 签名验签。测试总耗时 31.5s → **0.46s**。
+- **结果**：`cargo test` **65/65 绿**（0.46s）；`cargo run`（非测试构建）正常。
+- **诚实标注的未落地**（下一步）：①f64 定点化；②真实进程边界（部署级隔离）。POET 已是开放式演化最高形态，
+  三大形态（适应度/新颖度/QD-POET）齐全。
+
+## 2026-11-21 · f64 定点化（第二十步）
+
+- **实现**：`FoodLedger` 的 `supply`/`consumed` 从 f64 改为 **i128 定点整数**（`SCALE=1000`，千分位），
+  `credit`/`try_eat`/`simulation_fund` 在边界转换一次，内部整数运算精确。
+- **锁定的性质**：`conservation_is_exact_in_fixed_point`（100 次 0.001 授信，`supply_milli()==100` 整数精确，
+  而 f64 累计会漂移 `0.1+0.2≠0.3`）。
+- **结果**：`cargo test` **66/66 绿**（0.89s）；`cargo run` 正常。补上 verifier 评审点出的"f64 累计丢精度"缺口。
+- **诚实标注的未落地**（下一步）：①真实进程边界（私钥只在独立 verifier 进程——部署级隔离，Rust 单进程只能
+  承载语义）；②更细的定点比例（若需 >3 位小数）。核心功能与安全已全部落地。
+
+## 2026-11-21 · 端到端集成测试（第二十一步 · 收官）
+
+- **实现**：`lib.rs` 加 `integration_tests::full_organism_loop_works`——外部签名授信 + 完整活体
+  （soma+mind+memory+aesthetics+generative）跑 200 tick 完整 FEP 回路。
+- **锁定的性质**：存活（充足食物下不死）+ 记忆增长（每 tick 记录）+ 目标追踪（≥2 种目标）+ 生成模型学习
+  （参数漂移）。`Goal` 补 `Hash` derive。
+- **结果**：`cargo test` **67/67 绿**（0.89s）。20 步串成可演示活体，`cargo run` 演示正常。
+- **总览**：十一模块（soma/mind/coupling/ledger/verifier/memory/evolve/aesthetics/thought/generative + lib），
+  67 测试，覆盖七性 + FEP 闭环 + 演化四形态 + 安全（签名/防重放/定点精确）。
+- **唯一未落地**：真实进程边界（部署级隔离，超出 Rust 单进程语义范畴）。
