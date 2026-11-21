@@ -1,6 +1,7 @@
+use life::aesthetics::Aesthetics;
 use life::coupling::Coupling;
 use life::ledger::FoodLedger;
-use life::mind::Goal;
+use life::mind::{Goal, Mind};
 use life::soma::{Action, HOMEOSTATIC_SETPOINT};
 use life::verifier::Verifier;
 use life::BANNER;
@@ -57,6 +58,25 @@ fn main() {
         "  实际动作 {:?}，能量 {:.0}（未增），食物 0",
         act,
         starve.soma.energy()
+    );
+
+    // 4. 主动推理（System 2）：模型选动作（最小化预测误差）。
+    println!("\n[主动推理] 用生成模型选动作（最小化预测误差）：");
+    let mind = Mind::new(Goal::Homeostasis);
+    println!(
+        "  效价 -30（亏空）→ {:?}；效价 +30（盈余）→ {:?}",
+        mind.act_by_inference(-30.0),
+        mind.act_by_inference(30.0)
+    );
+
+    // 5. 审美塑形探索：口味决定探索强度。
+    println!("\n[审美塑形探索] 口味决定探索强度（新颖 vs 风险）：");
+    let adventurous = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(0.3));
+    let cautious = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+    println!(
+        "  冒险者(λ=0.3) → 新颖度 {:.1}；谨慎者(λ=2) → 新颖度 {:.1}",
+        adventurous.choose_explore().novelty,
+        cautious.choose_explore().novelty
     );
 
     let _ = Action::Eat;
