@@ -25,6 +25,9 @@ pub struct VariationalInference {
     prior_mean: f64,
     /// 先验方差 σ₀²。
     prior_var: f64,
+    /// 过程噪声方差：隐状态随机游走（s_t = s_{t-1} + 过程噪声），决定对突变的灵敏性。
+    /// 越大越灵敏（跟踪突变），越小越去噪（平滑）。
+    process_noise: f64,
 }
 
 impl VariationalInference {
@@ -37,7 +40,14 @@ impl VariationalInference {
             obs_noise,
             prior_mean,
             prior_var,
+            process_noise: 0.0,
         }
+    }
+
+    /// 设定过程噪声（隐状态随机游走强度）。
+    pub fn with_process_noise(mut self, process_noise: f64) -> Self {
+        self.process_noise = process_noise;
+        self
     }
 
     pub fn belief(&self) -> GaussianBelief {
@@ -93,10 +103,14 @@ impl VariationalInference {
     }
 
     /// 递推贝叶斯更新（在线感知）：用**当前信念**作为先验，观察后得到精确后验。
-    /// 即标量 Kalman 滤波——每 tick 把上一后验当作新先验，持续从噪声观察推断隐状态。
+    /// 即标量 Kalman 滤波（隐状态随机游走 + 观察噪声）——预测步让方差 + 过程噪声，
+    /// 更新步用观察。过程噪声控制"去噪 vs 灵敏"的平衡。
     pub fn observe_recursive(&mut self, observation: f64) {
+        // 预测步：隐状态随机游走，方差 + 过程噪声（对突变更开放）。
+        let pred_var = self.belief.variance + self.process_noise;
+        // 更新步：用观察。
         let prec_obs = 1.0 / self.obs_noise;
-        let prec_prior = 1.0 / self.belief.variance;
+        let prec_prior = 1.0 / pred_var;
         let prec_post = prec_obs + prec_prior;
         let new_mean = (observation * prec_obs + self.belief.mean * prec_prior) / prec_post;
         let new_var = 1.0 / prec_post;

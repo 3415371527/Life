@@ -83,7 +83,7 @@ impl Mind {
             last_trend: None,
             aesthetics: Aesthetics::new(0.0),
             generative: GenerativeModel::new(1.0, 1.0),
-            variational: VariationalInference::new(0.0, 100.0, 1.0),
+            variational: VariationalInference::new(0.0, 100.0, 1.0).with_process_noise(3.0),
         }
     }
 
@@ -124,32 +124,35 @@ impl Mind {
         EXPLORE_VALENCE_FLOOR + self.aesthetics.risk_aversion * 20.0
     }
 
-    /// 有状态的真反馈 + 承诺记忆 + 记忆调制 + 前瞻预测：
-    /// 1. 深度亏空 ⇒ 紧急恢复，并记住中断前的承诺。
-    /// 2. 脱离深度亏空 ⇒ 先重拾承诺（中断后恢复旧目标）。
-    /// 3. 正常 ⇒ 用**预测效价**（思想：趋势外推）带滞后派生；记忆调制（语义查询）。
+    /// 有状态的真反馈 + 承诺记忆 + 记忆调制 + 前瞻预测 + 变分感知：
+    /// 1. 变分感知：从带噪声体感递推推断真实效价（后验均值 = 感知状态）。
+    /// 2. 深度亏空 ⇒ 紧急恢复，并记住中断前的承诺。
+    /// 3. 脱离深度亏空 ⇒ 先重拾承诺（中断后恢复旧目标）。
+    /// 4. 正常 ⇒ 用**预测的感知状态**（思想：趋势外推）带滞后派生；记忆调制（语义查询）。
+    /// 目标派生由**感知状态（后验均值）驱动**，而非原始噪声观察——FEP 的"感知→推断→决策"链。
     pub fn perceive(&mut self, signal: &SomaticSignal) {
         let v = signal.valence;
 
-        // 变分感知（FEP）：递推贝叶斯更新对真实效价的信念（后验均值 = 去噪感知）。
+        // 变分感知（FEP）：递推贝叶斯更新，后验均值 = 去噪感知的真实效价。
         self.variational.observe_recursive(v);
+        let perceived = self.variational.belief().mean;
 
-        // 思想（前瞻）：追踪趋势。
-        let trend = self.last_valence.map_or(0.0, |last| v - last);
+        // 思想（前瞻）：基于感知状态追踪趋势。
+        let trend = self.last_valence.map_or(0.0, |last| perceived - last);
 
-        // 学习（变分推理）：上一 tick 的预测误差 → 更新生成模型。
+        // 学习（变分推理）：上一 tick 的预测误差 → 更新生成模型（用感知状态）。
         if let (Some(last_v), Some(last_trend)) = (self.last_valence, self.last_trend) {
-            self.generative.learn(last_v, last_trend, v, 0.0001);
+            self.generative.learn(last_v, last_trend, perceived, 0.0001);
         }
 
-        // 预测：学到的生成模型（默认 inertia=1, action_gain=1 = 固定外推 v+trend）。
-        let predicted = self.generative.predict(v, trend);
+        // 预测：学到的生成模型预测下一感知状态（默认 inertia=1, action_gain=1 = 外推 perceived+trend）。
+        let predicted = self.generative.predict(perceived, trend);
 
-        self.last_valence = Some(v);
+        self.last_valence = Some(perceived);
         self.last_trend = Some(trend);
 
-        // 深度亏空用当前效价（当务之急，不看预测）。
-        if v < RECOVER_VALENCE_FLOOR {
+        // 深度亏空用感知状态（当务之急，不看预测）。
+        if perceived < RECOVER_VALENCE_FLOOR {
             if self.goal != Goal::Recover {
                 self.commitment = Some(self.goal);
             }
@@ -161,7 +164,7 @@ impl Mind {
             return;
         }
 
-        // 用预测效价做目标派生（前瞻，而非只看当前），探索下界由审美塑形。
+        // 用预测的感知状态做目标派生（前瞻，而非只看当前），探索下界由审美塑形。
         let predicted_signal = SomaticSignal { valence: predicted };
         let floor = self.explore_floor();
         let mut goal = Self::derive_goal(self.goal, &predicted_signal, floor);

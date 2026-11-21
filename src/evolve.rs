@@ -12,6 +12,7 @@
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
+use crate::behavior::BehaviorArchive;
 use crate::coupling::Coupling;
 use crate::ledger::FoodLedger;
 use crate::mind::Mind;
@@ -432,20 +433,31 @@ pub fn fitness_env(genome: &Genome, env: &Environment, max_ticks: u64) -> u64 {
 
 /// POET（配对开放式开拓者）：环境-解配对协同演化。
 /// 环境不断变难（食物减），解不断变强（能扛更少食物）——开放式演化"永不停歇"的核心机制。
+/// 解的行为多样性由**神经网络行为表征**（`BehaviorArchive`）追踪——多样性在行为空间，非基因空间。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Poet {
     pairs: Vec<(Environment, Genome)>,
+    /// 行为空间存档：把存活解归档到行为 niche，追踪解的**行为多样性**。
+    behavior: BehaviorArchive,
 }
 
 impl Poet {
     pub fn new(env: Environment, sol: Genome) -> Self {
+        let mut behavior = BehaviorArchive::new(7);
+        behavior.archive(sol, 1); // 初始解也归档到行为空间。
         Self {
             pairs: vec![(env, sol)],
+            behavior,
         }
     }
 
     pub fn pairs_len(&self) -> usize {
         self.pairs.len()
+    }
+
+    /// 行为空间 niche 数（解的**行为多样性**，由神经网络行为表征度量）。
+    pub fn behavior_niches(&self) -> usize {
+        self.behavior.len()
     }
 
     /// 最难的已解环境（综合难度，越高越难）。
@@ -458,6 +470,7 @@ impl Poet {
 
     /// 一步协同演化：每个配对产生变异环境（多维更难/更易）+ 变异解，保留解能在环境存活的配对。
     /// 环境在**三个维度**（食物/捕食/温度）上同时变难或变易，解需适应多维压力。
+    /// 存活解同时归档到**行为空间**（追踪行为多样性）。
     pub fn step(
         &mut self,
         seed: u64,
@@ -477,8 +490,10 @@ impl Poet {
                     predation: env.predation + env_delta * 0.05,
                     temperature: env.temperature + env_delta * 0.05,
                 };
-                if fitness_env(&child_sol, &harder, 300) > min_survival {
+                let harder_fit = fitness_env(&child_sol, &harder, 300);
+                if harder_fit > min_survival {
                     new_pairs.push((harder, child_sol));
+                    self.behavior.archive(child_sol, harder_fit);
                 }
                 // 更易：食物增 + 捕食/温度减（保留多样性/回退）。
                 let easier = Environment {
@@ -486,20 +501,35 @@ impl Poet {
                     predation: (env.predation - env_delta * 0.05).max(0.0),
                     temperature: (env.temperature - env_delta * 0.05).max(0.0),
                 };
-                if fitness_env(&child_sol, &easier, 300) > min_survival {
+                let easier_fit = fitness_env(&child_sol, &easier, 300);
+                if easier_fit > min_survival {
                     new_pairs.push((easier, child_sol));
+                    self.behavior.archive(child_sol, easier_fit);
                 }
             }
         }
-        // 保留若干配对（按难度降序 = 更难在前）。
-        new_pairs.sort_by(|a, b| {
-            b.0.difficulty()
-                .partial_cmp(&a.0.difficulty())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        new_pairs.truncate(20);
-        if !new_pairs.is_empty() {
-            self.pairs = new_pairs;
+        // 保留：环境难度梯度（按综合难度分桶，每桶保留存活最久的解），保持**环境与解的多样性**。
+        // 若只按难度截断，环境会单调收敛到极值（food→0），解收敛到单一"最低衰减"，牺牲多样性。
+        let mut by_bucket: std::collections::HashMap<i64, (Environment, Genome, u64)> =
+            std::collections::HashMap::new();
+        for (env, sol) in new_pairs {
+            let bucket = (env.difficulty() / 100.0).round() as i64;
+            let fit = fitness_env(&sol, &env, 300);
+            match by_bucket.get(&bucket) {
+                None => {
+                    by_bucket.insert(bucket, (env, sol, fit));
+                }
+                Some((_, _, best_f)) if fit > *best_f => {
+                    by_bucket.insert(bucket, (env, sol, fit));
+                }
+                _ => {}
+            }
+        }
+        if !by_bucket.is_empty() {
+            self.pairs = by_bucket
+                .into_values()
+                .map(|(env, sol, _)| (env, sol))
+                .collect();
         }
     }
 }
@@ -687,6 +717,20 @@ mod tests {
             "环境应变难（综合难度上升）：{} -> {}",
             initial,
             final_hardest
+        );
+    }
+
+    /// 行为网络接入 POET：演化后行为空间 niche 数 > 1（行为多样性，由神经网络行为表征度量）。
+    #[test]
+    fn poet_tracks_behavior_diversity() {
+        let mut poet = Poet::new(Environment::easy(200.0), Genome::new(2.0, 20.0));
+        for i in 0..20 {
+            poet.step(2000 + i, 4, 10.0, 0.5, 50);
+        }
+        assert!(
+            poet.behavior_niches() > 1,
+            "POET 应追踪行为多样性（多 niche），实际 {}",
+            poet.behavior_niches()
         );
     }
 }

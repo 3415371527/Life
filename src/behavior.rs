@@ -15,7 +15,7 @@ use rand::{Rng, SeedableRng};
 use crate::evolve::Genome;
 
 /// 行为表征网络：基因型 → 行为向量（2 维，tanh 归一化到 [-1, 1]）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BehaviorNet {
     w1: [[f64; 2]; 4],
     b1: [f64; 4],
@@ -47,8 +47,12 @@ impl BehaviorNet {
     }
 
     /// 前向传播：基因组 → 行为向量（2 维，tanh 归一化）。
+    /// 输入先归一化（decay/5、threshold/25），让两个维度同尺度，网络对两者都敏感。
     pub fn characterize(&self, genome: &Genome) -> [f64; 2] {
-        let x = [genome.metabolism_decay_raw, genome.instinct_threshold_raw];
+        let x = [
+            genome.metabolism_decay_raw / 5.0,
+            genome.instinct_threshold_raw / 25.0,
+        ];
         // 隐藏层：z = tanh(W1 x + b1)。
         let mut h = [0.0; 4];
         for i in 0..4 {
@@ -144,7 +148,7 @@ impl BehaviorNet {
 }
 
 /// 行为空间 MAP-Elites：按神经网络表征的行为 niche 归档，每格保留最优（fitness 最高）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BehaviorArchive {
     net: BehaviorNet,
     bins: f64,
@@ -180,6 +184,11 @@ impl BehaviorArchive {
             }
             _ => {}
         }
+    }
+
+    /// 基因型的行为 niche（供外部按行为空间去重/归档）。
+    pub fn niche_of(&self, genome: &Genome) -> (i64, i64) {
+        self.net.niche(genome, self.bins)
     }
 
     /// 某行为 niche 的最优 fitness。
