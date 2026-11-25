@@ -53,7 +53,7 @@ impl GenerativeModel {
         if self.order > 1 {
             ops += 1; // vn = current_valence / 100.0（除）
             // 归一化防高阶项爆掉（|valence| ≤ 100 → vn ∈ [-1,1]）。
-            let vn = current_valence / 100.0;
+            let vn = crate::soma::normalize_valence(current_valence);
             let mut p = vn;
             for i in 2..=self.order as usize {
                 p *= vn; // vn^i（乘）
@@ -91,7 +91,7 @@ impl GenerativeModel {
         self.action_gain = (self.action_gain + lr * err * action_effect).clamp(0.0, 2.0);
         // 高阶项学习（归一化 vn，防爆掉；线性动力学下收敛到 ≈0）。
         if self.order > 1 {
-            let vn = current_valence / 100.0;
+            let vn = crate::soma::normalize_valence(current_valence);
             let mut p = vn;
             for i in 2..=self.order as usize {
                 p *= vn;

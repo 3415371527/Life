@@ -157,7 +157,7 @@ pub fn decide(obs: &Observation) -> Response {
     }
 
     // 4. 目标派生：效价 + 性格（塑形探索阈值）+ 是否有食物。
-    let v = valence * 100.0;
+    let v = crate::soma::denormalize_valence(valence);
     let explore_threshold = HOMEOSTASIS_HYSTERESIS_HIGH + risk_aversion * 20.0;
     let goal_str = if v < RECOVER_VALENCE_FLOOR {
         // 深度亏空：有食物吃，没食物探索找（生存优先，好奇让位）。

@@ -161,13 +161,17 @@ impl Pipeline {
         let next_valence = self.coupling.soma.energy() - HOMEOSTATIC_SETPOINT;
 
         // 方向 1 + 2：喂共享脑（联想学习 + 记忆巩固：回忆→SNN→alaya→level）。
-        self.brain
-            .feed(stimulus_id, next_valence / 100.0, valence, action);
+        self.brain.feed(
+            stimulus_id,
+            crate::soma::normalize_valence(next_valence),
+            valence,
+            action,
+        );
 
         // 方向 5：观察探索后果（探索了才喂 explorer，学到「探索是否有害」）。
         if action == Action::Explore {
             self.explorer
-                .observe((next_valence / 100.0).clamp(-1.0, 1.0));
+                .observe(crate::soma::normalize_valence(next_valence).clamp(-1.0, 1.0));
         }
 
         (action, valence, orient)

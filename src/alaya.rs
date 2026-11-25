@@ -61,7 +61,7 @@ impl AlayaVijnana {
     /// 慢累积：单 tick 最大变化 = α × |价签 − 旧值| ≤ α × 2。
     pub fn perfume(&mut self, e: &Episode) {
         let idx = Self::index(e.valence, e.action);
-        let tag = (e.next_valence / 100.0).clamp(-1.0, 1.0);
+        let tag = crate::soma::normalize_valence(e.next_valence).clamp(-1.0, 1.0);
         self.seeds[idx] += self.perfuming_rate * (tag - self.seeds[idx]);
     }
 

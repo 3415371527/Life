@@ -36,6 +36,19 @@ pub const MAX_AGE: u64 = 1000;
 pub const EAT_GAIN: f64 = 30.0;
 pub const EXPLORE_COST: f64 = 20.0;
 
+/// 效价归一化：soma 效价尺度（能量偏离设定点，量纲 ≈ ±HOMEOSTATIC_SETPOINT）→ [-1, 1]。
+/// 所有「喂给脑/联想/熏习」的效价/后果统一走这里，不再各机制各写魔法数 `100.0`。
+/// 这是「各机制数值耦合统一」的唯一权威：alaya 熏习、SNN 电流、生成模型输入、pipeline feed、
+/// minecraft_mind 反归一化都引用它。
+pub fn normalize_valence(v: f64) -> f64 {
+    v / HOMEOSTATIC_SETPOINT
+}
+
+/// 效价反归一化：[-1, 1] → soma 效价尺度。
+pub fn denormalize_valence(v: f64) -> f64 {
+    v * HOMEOSTATIC_SETPOINT
+}
+
 /// 代谢动作（体可执行的词汇表，脑→体通路的产物）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {

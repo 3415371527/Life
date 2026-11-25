@@ -650,3 +650,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（方向 7 落实，降级）**：codex 一审方向 7 杀线 FAIL——「开放式」不可证伪、K2 阈值是未锚定自由参数、K1/K3 要拆两套环境。裁决：降级为「双向协同演化最小可测版」，放弃「开放式」claim。落实：`measure_action_distribution`（FEP 回路数 Eat/Rest/Explore 比例=策略描述子，非结果变量）+ 测试 `coevolution_env_drives_strategy_change`（易/难环境动作分布距离>0.2=换策略非换种子）。**全仓 231 测试 0 失败**。诚实未做：K1 解驱动新环境闭环、K2 跨种子零假设完整锚定、K3 held-out 冻结集——完整版是研究议程。
 
 **续（方向 2 攻到最高上限）**：补上「跨进程 TCP」这一层——集成测试 `tests/cross_body_brain.rs::two_bodies_share_brain_over_tcp`（TCP 脑服务器持共享脑，身体 A 经 TCP 喂、身体 B 读到 Avoid=跨进程同一实例）。接线层：observatory `Sim` 加 `feed_brain`（outcome 优先 TCP 发 mind_server 共享脑、不可达降级本地 `brain`，`brain_link_failed` 缓存避免慢连接拖慢 10Hz loop——修掉第一次测试 448s→4s 的慢连接坑）。**全仓 232 测试 0 失败 + observatory 1 测试绿**。
+
+**续（清理备份 + 数值耦合统一）**：清理 `.gitignore`（`target/` 嵌套 + `node_modules/` + Minecraft 运行时 jar/world/npm-cache/node 二进制，避免把 89MB node.exe/45MB server.jar 提交）；首次提交 `7d49466`。**数值统一**：`soma.rs` 加 `normalize_valence(v)=v/HOMEOSTATIC_SETPOINT` + `denormalize_valence(v)=v*HOMEOSTATIC_SETPOINT`（唯一权威），替换散落魔法数 `100.0`——alaya 熏习、coupling SNN 电流、generative 模型输入、pipeline feed/observe、minecraft_mind 反归一化全部引用。**全仓 232 测试 0 失败 + observatory 编译通过**。

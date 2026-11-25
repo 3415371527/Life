@@ -21,7 +21,7 @@ use crate::soma::{Action, Soma, HOMEOSTATIC_SETPOINT};
 /// SNN 体感编码（§4.1）：效价 → 亚阈值电流 → spike train → **首脉冲时延**（时间码）。
 /// 幅度由首脉冲时延决定（越强越早 → 幅度越大），是**非线性**的时间编码，非保号饱和。
 fn snn_encode(valence: f64) -> f64 {
-    let current = valence.abs() / 100.0; // 亚阈值电流（<1），靠累积触发
+    let current = crate::soma::normalize_valence(valence.abs()); // 亚阈值电流（<1），靠累积触发
     let mut neuron = LifNeuron::new(1.0, 0.0, 0);
     let latency = (0..100).find(|_| neuron.step(current).is_some());
     let magnitude = match latency {
