@@ -712,3 +712,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（实测：MC 世界重建 + 行为验证）**：重建 MC 世界（删 world + 换 seed 20261126），她出生在丛林/森林（有树/草/花）。实测行为：chop ✓ / collect ✓ / craft ✗ / place ✗→✓。修 place：把方块放「面前一格地面」而非「脚下」（脚下被自己挡住）。craft 仍有 bug：bot.craft 配方 API 抛异常（recipesFor 签名/配方对象待对着真实 mineflayer 版本调试）。
 
 **续（修 craft）**：查 mineflayer 4.39.0 的合成 API——`recipesFor(itemType, metadata, minResultCount, craftingTable)`。bug 是我把 `metadata` 传成了 4、`minResultCount` 传成 null。改成 `bot.recipesFor(planksId, null, 4, null)`（metadata=null, minResultCount=4）。「砍→采→合成→放」四步都修过，待 bot 回森林后验证。
+
+**续（自动模式：复刻车万女仆 Brain API 优先级仲裁）**：her.js 加 `autoDecide()`（优先级仲裁循环：战斗→生存(饿/渴)→拾取→资源(砍树)→农牧(收/剪/挤)→探索）+ `autoMode` 开关 + `auto` 命令。主循环 autoMode 时用 autoDecide 替代 decide。复刻 TLM 的「整数越小优先级越高、每 tick 从高到低检查第一个满足触发」决策逻辑，让 19 个行为从「手动命令」变「自主仲裁」。

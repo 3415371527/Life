@@ -518,6 +518,12 @@ function startControlServer() {
           paused = true; manualTarget = null;
           extinguishFire().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '灭了火' : '没火' }) + '\n'); } catch (e) {} });
           return;
+        } else if (cmd.cmd === 'auto') {
+          // 自动模式开关：开启后她按优先级仲裁自主行动（战斗→生存→采集→资源→农牧→探索）。
+          autoMode = !autoMode;
+          paused = false;
+          manualTarget = null;
+          resp = { ok: true, msg: autoMode ? '自动模式已开' : '自动模式已关' };
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -1150,6 +1156,50 @@ function wander(radius) {
   } catch (e) {}
 }
 
+// 自动模式：优先级仲裁（车万女仆 Brain API 复刻，越靠前越优先）。
+// 每 tick 从高到低检查，第一个满足的触发。
+let autoMode = false;
+async function autoDecide() {
+  // 1. 战斗：有威胁 → 打/逃（最高优先）。
+  const threat = nearestHostile(24);
+  if (threat) {
+    if (bot.health > 10) await fight(threat);
+    else await flee(threat);
+    return;
+  }
+  // 2. 生存：饿 → 吃/猎；渴 → 喝水。
+  if (bot.food < 6) {
+    const f = findEdible();
+    if (f) { await eat(f); rememberGoodSpot(); }
+    else {
+      const animals = nearbyAnimals(48);
+      if (animals.length) { await hunt(animals[0]); rememberGoodSpot(); }
+      else await collectDrops();
+    }
+    return;
+  }
+  if (Needs.thirst > 0.7) {
+    const water = findNearbyWater(12);
+    if (water) {
+      setActivity('drink', '渴了喝水');
+      try { await bot.pathfinder.goto(new goals.GoalNearXZ(water.x, water.z, 1)); } catch (e) {}
+      Needs.thirst = Math.max(0, Needs.thirst - 0.5);
+      Needs.drinkCount++;
+    } else await wander(20);
+    return;
+  }
+  // 3. 拾取掉落物。
+  if (await collectDrops()) return;
+  // 4. 资源采集：附近有树 → 砍。
+  if (findNearestLog()) { await chopNearestTree(); return; }
+  // 5. 农牧：作物/羊/牛。
+  if (await farmOnce()) return;
+  if (await shearSheep()) return;
+  if (await milkCow()) return;
+  // 6. 探索。
+  await wander(16);
+}
+
 // ---------------- 主循环：需求推进 + 决策 + 情绪 + 落盘 ----------------
 async function mainLoop() {
   while (true) {
@@ -1174,7 +1224,7 @@ async function mainLoop() {
     const healthLvl = bot.health / 20;
 
     // 决策（不阻塞太久：每 tick 最多做一件动作）
-    try { await decide(); } catch (e) { console.log('[AYANE] 决策异常', e.message); }
+    try { await (autoMode ? autoDecide() : decide()); } catch (e) { console.log('[AYANE] 决策异常', e.message); }
 
     // 心跳：每 10 秒记一条实况（带位置+需求），稳定状态下实况流也不会空
     if (Needs.survivedTicks % 10 === 0) {
