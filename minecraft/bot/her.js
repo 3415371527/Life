@@ -77,6 +77,30 @@ Needs.load();
 
 let mcData = null;
 
+// 求生记忆：记住「有资源的位置」，饿到绝望时回去，不再盲目游荡饿死。
+const survivalMemory = {
+  lastGood: null,       // 最近一次「吃到/砍到」的位置
+  goodSpots: [],        // 记住的资源点（最多 12 个）
+};
+function rememberGoodSpot() {
+  if (!bot.entity) return;
+  const p = bot.entity.position;
+  const spot = { x: Math.floor(p.x), z: Math.floor(p.z) };
+  survivalMemory.lastGood = spot;
+  if (!survivalMemory.goodSpots.some(s => s.x === spot.x && s.z === spot.z)) {
+    survivalMemory.goodSpots.push(spot);
+    if (survivalMemory.goodSpots.length > 12) survivalMemory.goodSpots.shift();
+  }
+}
+
+// 死亡自动重生：死了 2 秒后重生，不再停在原地。
+bot.on('death', () => {
+  console.log('[AYANE] 死了，2 秒后重生');
+  setTimeout(() => {
+    try { bot._client.write('client_command', { payload: 0 }); } catch (e) {}
+  }, 2000);
+});
+
 // 30 秒连不上服务器就退出，交给启动器守护循环重启（服务器晚起也能最终连上）
 const spawnTimeout = setTimeout(() => {
   if (!bot.entity) {
@@ -600,19 +624,29 @@ async function decide() {
         : findEdible();
       if (f) {
         await eat(f);
+        rememberGoodSpot();
       } else {
         const animals = nearbyAnimals(48);
         if (animals.length) {
           await hunt(animals[0]);
+          rememberGoodSpot();
         } else {
           const items = nearbyFoodItems(8);
           if (items.length) {
             const t = items[0].entity;
             setActivity('food', '去捡地上的食物');
             try { await bot.pathfinder.goto(new goals.GoalNear(t.position.x, t.position.y, t.position.z, 1)); } catch (e) {}
+            rememberGoodSpot();
           } else {
-            setActivity('move', '饿着肚子，找食物');
-            wander(24);
+            // 求生记忆：有记住的资源点就回去，不再盲目游荡饿死。
+            if (survivalMemory.lastGood) {
+              setActivity('move', '饿了，回资源点');
+              manualTarget = survivalMemory.lastGood;
+              wander(4);
+            } else {
+              setActivity('move', '饿着肚子，找食物');
+              wander(24);
+            }
           }
         }
       }
@@ -915,6 +949,7 @@ async function chopNearestTree() {
       equipToolFor(block.name); // 自动换斧
       await bot.dig(block);
       logEvent('task', '砍倒了一棵树');
+      rememberGoodSpot(); // 记住这里有树（资源点）
       return true;
     }
     return false;
