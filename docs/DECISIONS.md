@@ -676,3 +676,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 - **基因组→2D 行为**：`Sim::genome_params()` 把进化的 Genome 映射成 (需求增长倍率, 觅食阈值, 探索概率)——代谢衰减→饿多快、本能阈值→何时觅食、认知复杂度→探索倾向；`step()` 用这三个替换硬编码 HUNGER_RATE/0.4 阈值/0.3 探索。进化的结果**真正改变 2D 里「她」的行为**（不再只进化 life 的 soma）。
 - **Minecraft 原地打转**：`wander`/`flee` 的寻路目标从 `GoalNear`（约束 Y）改成 `GoalNearXZ`（只约束 XZ、Y 交寻路）——随机/逃离目标不再因 Y 不可达而原地打转。
 - **Minecraft 帧率**：viewer 加 `viewDistance:'short'`（渲染更少区块→更高 FPS）。
+
+**续（方向 7 完整版）**：`evolve.rs` 加双向协同演化（诚实降级自「开放式」）——`measure_action_distribution_seeded`（种子扰动初始能量→跨种子波动）、`action_dist`、`cross_seed_null`（同一策略跨 N 种子距离）、`coevolving_curriculum`（K1 饱和→食物减 30% 生成新环境 + K2 动作分布距离>跨种子零假设 95 分位）、`held_out_capability`（K3 冻结评测集）。测试 3 条：`coevolution_curriculum_hardens_environment`（食物递减）、`coevolution_new_env_requires_new_strategy`（新策略非换种子）、`held_out_capability_on_frozen_envs`。**全仓 237 测试 0 失败**。

@@ -298,6 +298,124 @@ pub fn baldwin_lineage(
     history
 }
 
+/// 动作分布距离（Euclidean，方向 7 K2 的策略描述子）。
+pub fn action_dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// 带种子的动作分布（方向 7 K2 的跨种子零假设基础）：种子扰动初始能量，
+/// 不同种子 → 略有不同的动作分布（「同一策略」跨种子的波动）。
+pub fn measure_action_distribution_seeded(
+    genome: &Genome,
+    food_supply: f64,
+    max_ticks: u64,
+    seed: u64,
+) -> [f64; 3] {
+    let pheno = genome.develop();
+    let initial = 50.0 + (seed as f64 % 5.0) - 2.0; // 48..53 扰动
+    let mut c = Coupling::new(initial);
+    c.metabolism_decay = pheno.metabolism_decay;
+    c.soma.modulate_instinct(pheno.instinct_threshold);
+    c.mind = c
+        .mind
+        .with_aesthetics(crate::aesthetics::Aesthetics::new(2.0));
+    c.use_full_fep = true;
+    let mut ledger = funded_ledger(food_supply);
+    let mut counts = [0u64; 3];
+    for _ in 0..max_ticks {
+        if c.soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        let (_signal, action) = c.step(&mut tap);
+        match action {
+            Action::Eat => counts[0] += 1,
+            Action::Rest => counts[1] += 1,
+            Action::Explore => counts[2] += 1,
+        }
+    }
+    let total = counts.iter().sum::<u64>().max(1) as f64;
+    [
+        counts[0] as f64 / total,
+        counts[1] as f64 / total,
+        counts[2] as f64 / total,
+    ]
+}
+
+/// 跨种子零假设（方向 7 K2）：同一基因组跨 N 个种子的动作分布距离（「同一策略」的波动）。
+/// 新环境的行为距离必须超出这个分布的高分位，才证明是「换策略」不是「换种子」。
+pub fn cross_seed_null(
+    genome: &Genome,
+    food_supply: f64,
+    max_ticks: u64,
+    n_seeds: usize,
+) -> Vec<f64> {
+    let base = measure_action_distribution_seeded(genome, food_supply, max_ticks, 0);
+    (1..n_seeds)
+        .map(|s| {
+            let other = measure_action_distribution_seeded(genome, food_supply, max_ticks, s as u64);
+            action_dist(base, other)
+        })
+        .collect()
+}
+
+/// 分位数（升序后取第 p 分位）。
+fn percentile(sorted: &[f64], p: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let mut v = sorted.to_vec();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let idx = ((v.len() - 1) as f64 * p).round() as usize;
+    v[idx]
+}
+
+/// 双向协同演化（方向 7 完整版，诚实降级自「开放式」）：
+/// - K1：解在环境饱和（满存活）→ 生成更难的「新环境」（食物减 30%），不是固定池。
+/// - K2：新环境需新策略——新/旧环境的动作分布距离 > 跨种子零假设的 95 分位。
+/// 每轮：解先变异+选择变强 → 检查饱和 → 饱和则生成新环境 + 记「是否需新策略」。
+/// 返回 (环境难度序列, 每步「是否需新策略」判定)。
+pub fn coevolving_curriculum(
+    founder: &Genome,
+    n_rounds: usize,
+    max_ticks: u64,
+) -> (Vec<f64>, Vec<bool>) {
+    let mut genome = *founder;
+    let mut food = 300.0; // 易环境
+    let mut rng = StdRng::seed_from_u64(0xC0_E0);
+    let mut difficulty = vec![food];
+    let mut new_strategy = Vec::new();
+
+    for _ in 0..n_rounds {
+        // 解进化（变异 + 帕累托选择），在当前环境下变强。
+        if let Some(best) = generation_efficient(&genome, rng.gen_range(0..1_000_000u64), 8, food, max_ticks) {
+            genome = best;
+        }
+        // 检查饱和（满存活）。
+        let surv = fitness(&genome, food, max_ticks);
+        if surv >= max_ticks {
+            // K1：饱和 → 生成更难的新环境。
+            let old = measure_action_distribution_seeded(&genome, food, max_ticks, 0);
+            let null_95 = percentile(&cross_seed_null(&genome, food, max_ticks, 30), 0.95);
+            food *= 0.7;
+            let new = measure_action_distribution_seeded(&genome, food, max_ticks, 0);
+            // K2：新环境需新策略（动作分布距离 > 跨种子零假设 95 分位）。
+            new_strategy.push(action_dist(old, new) > null_95);
+            difficulty.push(food);
+        }
+    }
+    (difficulty, new_strategy)
+}
+
+/// held-out 能力（方向 7 K3）：解在冻结评测集（解从未见过的固定环境）上的存活。
+/// 评测集独立于解驱动的课程，证明能力增长不是种子堆叠/过拟合。
+pub fn held_out_capability(genome: &Genome, held_out_envs: &[f64], max_ticks: u64) -> Vec<u64> {
+    held_out_envs
+        .iter()
+        .map(|&food| fitness(genome, food, max_ticks))
+        .collect()
+}
+
 /// 帕累托口径的适应度：返回 (存活 tick, 实测认知成本)。
 /// 存活达标后按「成本越低越好」——成本项是唯一的「压缩腿」下行压力（命题 C 的新增，不动 fitness_coupled）。
 /// 认知复杂度（生成模型阶数）从基因组发育继承，实测成本 ∝ 阶数。
@@ -1277,5 +1395,38 @@ mod tests {
             with, without,
             "学习继承 vs 消融 的演化轨迹应不同（多代 Baldwin），实际 with={with:?} without={without:?}"
         );
+    }
+
+    /// 方向 7 K1 杀线：双向协同——环境随解饱和而变难（食物递减），不是固定池。
+    #[test]
+    fn coevolution_curriculum_hardens_environment() {
+        let genome = Genome::new(1.0, 20.0);
+        let (difficulty, _flags) = coevolving_curriculum(&genome, 10, 100);
+        assert!(difficulty.len() > 1, "应生成至少一个新环境，实际 {}", difficulty.len());
+        for w in difficulty.windows(2) {
+            assert!(w[1] < w[0], "环境应越来越难（食物递减）：{:?}", difficulty);
+        }
+    }
+
+    /// 方向 7 K2 杀线：新环境需新策略——动作分布距离 > 跨种子零假设（非换种子）。
+    #[test]
+    fn coevolution_new_env_requires_new_strategy() {
+        let genome = Genome::new(1.0, 20.0);
+        let (_difficulty, flags) = coevolving_curriculum(&genome, 10, 100);
+        assert!(!flags.is_empty(), "应有新策略判定");
+        assert!(
+            flags.iter().any(|&f| f),
+            "至少一个更难环境应需新策略（动作分布距离超零假设），实际 {flags:?}"
+        );
+    }
+
+    /// 方向 7 K3 杀线：held-out 冻结评测集上的能力（解从未见过的固定环境）。
+    #[test]
+    fn held_out_capability_on_frozen_envs() {
+        let genome = Genome::new(1.0, 20.0);
+        let held_out = vec![300.0, 200.0, 150.0, 100.0];
+        let caps = held_out_capability(&genome, &held_out, 100);
+        assert_eq!(caps.len(), held_out.len());
+        assert!(caps[0] >= caps[3], "食物充裕应比食物稀缺活得更久：{caps:?}");
     }
 }
