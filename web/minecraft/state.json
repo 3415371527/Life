@@ -1,37 +1,45 @@
 {
-  "at": 1795605633545,
+  "at": 1795606435516,
   "name": "AYANE",
   "world": "overworld",
   "pos": {
-    "x": 110.5,
-    "y": 64,
-    "z": -133
+    "x": 94.4,
+    "y": 65,
+    "z": -136.4
   },
-  "health": 7.3,
-  "food": 17,
-  "foodLvl": 0.85,
-  "healthLvl": 0.37,
+  "health": 20,
+  "food": 20,
+  "foodLvl": 1,
+  "healthLvl": 1,
   "hunger": 1,
   "thirst": 1,
-  "cold": 0.98,
-  "valence": -0.09,
-  "arousal": 0.32,
-  "fear": 0.19,
+  "cold": 1,
+  "valence": 0.2,
+  "arousal": 0.3,
+  "fear": 0.3,
   "curiosity": 0.5,
   "eatCount": 0,
   "drinkCount": 0,
-  "survivedTicks": 45675,
-  "lastText": "探索",
-  "activity": "探索",
+  "survivedTicks": 45780,
+  "lastText": "休息",
+  "activity": "休息",
   "actions": [
     {
-      "at": 1795605631541,
+      "at": 1795606435516,
+      "kind": "rest",
+      "text": "休息 · (94,-136) · 饿1.00 渴1.00 血20"
+    },
+    {
+      "at": 1795606433500,
+      "kind": "rest",
+      "text": "休息"
+    },
+    {
+      "at": 1795606427468,
       "kind": "move",
       "text": "探索"
     }
   ],
-  "inventory": [
-    "rotten_flesh"
-  ],
-  "isNight": false
+  "inventory": [],
+  "isNight": true
 }

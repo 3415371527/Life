@@ -684,3 +684,7 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（MC 被踢 + 本地可视）**：
 - **被踢根因**：`server.properties` 的 `enforce-secure-profile=true`——离线 bot（auth:offline）没有 Mojang 安全档案，服务器强制要求就反复踢。改 `false`。
 - **本地可视**：her.js 控制通道加 `map` 命令（2D 俯视 ASCII 地图，脚下层方块首字母，@=她自己）；`mc_console` 加 `map` 渲染——本地程序「看到」MC 本体，不用网页。
+
+**续（进化持久化 + 重复 boot 清理）**：
+- **进化持久化**：`to_state`/`from_state` 加 `genome`（三基因）/`generation`/`evolution`（历史），进化状态随存档续命，不再每次重启归零。之前只存了身体状态，进化进度（第几代、基因组、历史）一重启就丢。
+- **重复 boot 清理**：发现 4 个 `boot-her.cmd` 同时在跑 → 4 个同名 AYANE bot 互踢（"You logged in from another location"）。已杀 4 个 cmd + 所有 her.js。

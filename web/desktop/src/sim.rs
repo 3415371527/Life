@@ -319,6 +319,13 @@ impl Sim {
             "seen": self.seen, "touching": self.touching, "touching_id": self.touching_id,
             "feels_warmth": self.feels_warmth, "feels_comfort": self.feels_comfort,
             "tick": self.tick, "eaten": self.eaten, "drank": self.drank,
+            "generation": self.generation,
+            "genome": {
+                "metabolism_decay_raw": self.genome.metabolism_decay_raw,
+                "instinct_threshold_raw": self.genome.instinct_threshold_raw,
+                "generative_order_raw": self.genome.generative_order_raw,
+            },
+            "evolution": self.evolution_history.iter().map(|(g, f)| json!([g, f])).collect::<Vec<_>>(),
             "d": self.d, "dist": self.dist,
             "err_hist": self.err_hist,
             "memory": memory,
@@ -399,9 +406,19 @@ impl Sim {
             brain: SharedBrain::new(), // 重启重置（全新共享脑，隔离杀线）
             brain_link_failed: false,
             orient: Orientation::Neutral,
-            genome: Genome::new(1.0, 10.0),
-            generation: 0,
-            evolution_history: Vec::new(),
+            genome: Genome::new_with_order(
+                v.get("genome").and_then(|g| g.get("metabolism_decay_raw")).and_then(|x| x.as_f64()).unwrap_or(1.0),
+                v.get("genome").and_then(|g| g.get("instinct_threshold_raw")).and_then(|x| x.as_f64()).unwrap_or(10.0),
+                v.get("genome").and_then(|g| g.get("generative_order_raw")).and_then(|x| x.as_u64()).unwrap_or(1) as u8,
+            ),
+            generation: v.get("generation").and_then(|x| x.as_u64()).unwrap_or(0),
+            evolution_history: v.get("evolution").and_then(|e| e.as_array()).map(|a| {
+                a.iter().filter_map(|p| {
+                    let g = p.get(0).and_then(|x| x.as_u64())?;
+                    let f = p.get(1).and_then(|x| x.as_u64())?;
+                    Some((g, f))
+                }).collect()
+            }).unwrap_or_default(),
             feels_warmth: f("feels_warmth", 0.5),
             feels_comfort: f("feels_comfort", 0.6),
             memory,
