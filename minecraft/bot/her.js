@@ -156,17 +156,20 @@ function isLava(pos) {
 }
 
 // 最近的敌对怪物（生存威胁）
+// 战斗索敌优先级（复刻 TLM Combat Plus）：正在攻击她的 > 最近的。
 function nearestHostile(maxDist) {
   let best = null;
   for (const id in bot.entities) {
     const e = bot.entities[id];
     if (!e || e === bot.entity) continue;
-    if (e.type === 'mob' && HOSTILE_MOBS.has(e.name)) {
-      const d = e.position.distanceTo(bot.entity.position);
-      if (d < maxDist && (!best || d < best.dist)) best = { entity: e, dist: d };
-    }
+    if (e.type !== 'mob' || !HOSTILE_MOBS.has(e.name)) continue;
+    const d = e.position.distanceTo(bot.entity.position);
+    if (d > maxDist) continue;
+    const attacking = d < 3; // 离得近=正在攻击她
+    const score = (attacking ? 1000 : 0) - d; // 攻击者 > 最近的
+    if (!best || score > best.score) best = { entity: e, dist: d, score };
   }
-  return best;
+  return best; // { entity, dist, score }；无威胁 = null
 }
 
 // 逃离某个实体：往反方向跑
@@ -519,11 +522,10 @@ function startControlServer() {
           extinguishFire().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '灭了火' : '没火' }) + '\n'); } catch (e) {} });
           return;
         } else if (cmd.cmd === 'auto') {
-          // 自动模式开关：开启后她按效用决策自主行动（效用分 argmax：战斗/生存/采集/资源/农牧/守夜/探索）。
-          autoMode = !autoMode;
+          // 自动决策已常驻：Rust 统一权威（FEP 目标 + 效用动作），无需开关。
           paused = false;
           manualTarget = null;
-          resp = { ok: true, msg: autoMode ? '自动模式已开' : '自动模式已关' };
+          resp = { ok: true, msg: '自动决策已常驻（Rust 统一权威）' };
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -582,6 +584,12 @@ async function decide() {
     is_night: isNight,
     threat_distance: threat ? threat.dist : null,
     has_food: !!findEdible(),
+    // 环境机会（身体感知、Rust 决策——脑无 blockAt/entities，只能由身体喂 flag）。
+    has_drops: hasNearbyDrops(),
+    has_log: findNearestLog() !== null,
+    has_crop: hasNearbyCrop(),
+    has_sheep: !!findNearbyEntity(['sheep'], 16),
+    has_cow: !!findNearbyEntity(['cow', 'mooshroom'], 16),
     food_names: edibleNames, // 供 Rust 常识选最好吃的
     risk_aversion: 1.0, // 性格，后续从 alaya/aesthetics 继承演化
     stimulus_id: currentStimulusId(threat, !!findEdible()), // 识别块：眼前是什么 → 身份键
@@ -600,7 +608,6 @@ async function decide() {
     setActivity('rest', '情感反射服务失联，保守休息');
     return;
   }
-  const goal = resp.goal;
   Needs.valence = resp.valence;
   Needs.arousal = resp.arousal;
   Needs.curiosity = resp.curiosity;
@@ -608,17 +615,17 @@ async function decide() {
   if (isNight) Needs.cold = Math.min(1, Needs.cold + 0.003);
   else Needs.cold = Math.max(0, Needs.cold - 0.004);
 
-  // 3. 目标 → 通用动作原语（执行层，非决策层）。
-  switch (goal) {
+  // 3. 具体动作（Rust 已把 FEP 目标分解成 McAction，JS 只执行、不决策）。
+  const action = resp.action || 'rest';
+  switch (action) {
+    case 'fight': {
+      if (threat) await fight(threat.entity);
+      break;
+    }
     case 'flee': {
       if (threat) {
-        // 有血就战斗（攻击+拉扯+疾步），血少就疾步逃命。
-        if (bot.health > 10) {
-          await fight(threat.entity);
-        } else {
-          logEvent('danger', '有危险（' + threat.entity.name + '），转身逃命');
-          await flee(threat.entity);
-        }
+        logEvent('danger', '有危险（' + threat.entity.name + '），转身逃命');
+        await flee(threat.entity);
       }
       break;
     }
@@ -658,34 +665,39 @@ async function decide() {
       }
       break;
     }
-    case 'explore': {
-      // 渴/冷优先：真需求驱动，而不是无目的游荡。
-      if (Needs.thirst > 0.7) {
-        const water = findNearbyWater(12);
-        if (water) {
-          setActivity('drink', '渴了，去找水');
-          try { await bot.pathfinder.goto(new goals.GoalNearXZ(water.x, water.z, 1)); } catch (e) {}
-          // 到了水边 → 喝：渴降。
-          Needs.thirst = Math.max(0, Needs.thirst - 0.5);
-          Needs.drinkCount += 1;
-        } else {
-          setActivity('move', '渴，到处找水');
-          wander(20);
-        }
-      } else if (Needs.cold > 0.7) {
-        setActivity('move', '冷了，找暖处');
-        wander(16);
-        Needs.cold = Math.max(0, Needs.cold - 0.2); // 靠近光/树回暖
-      } else {
-        setActivity('move', '探索');
-        // 好奇（Rust 出）→ 探索半径：越好奇走得越远。
-        const radius = 8 + (resp.curiosity || 0) * 24;
-        wander(radius);
-      }
+    case 'drink': {
+      await drinkWater();
+      break;
+    }
+    case 'collect': {
+      await collectDrops();
+      break;
+    }
+    case 'chop': {
+      await chopNearestTree();
+      break;
+    }
+    case 'farm': {
+      await farmOnce();
+      break;
+    }
+    case 'shear': {
+      await shearSheep();
+      break;
+    }
+    case 'milk': {
+      await milkCow();
       break;
     }
     case 'rest': {
-      setActivity('rest', '休息');
+      setActivity('rest', '休息/守夜');
+      break;
+    }
+    case 'explore': {
+      setActivity('move', '探索');
+      // 好奇（Rust 出）→ 探索半径：越好奇走得越远。
+      const radius = 8 + (resp.curiosity || 0) * 24;
+      wander(radius);
       break;
     }
     default: {
@@ -710,6 +722,47 @@ function findNearbyWater(maxDist) {
     }
   }
   return null;
+}
+
+// 喝水：找附近水源 → 走过去 → 渴降（Rust 出 drink 动作时执行）。
+async function drinkWater() {
+  const water = findNearbyWater(12);
+  if (water) {
+    setActivity('drink', '渴了，去找水');
+    try { await bot.pathfinder.goto(new goals.GoalNearXZ(water.x, water.z, 1)); } catch (e) {}
+    Needs.thirst = Math.max(0, Needs.thirst - 0.5);
+    Needs.drinkCount += 1;
+  } else {
+    setActivity('move', '渴，到处找水');
+    wander(20);
+  }
+}
+
+// 附近是否有掉落物（item 实体）——纯感知、不移动（供 Rust 决策用 flag）。
+function hasNearbyDrops(maxDist) {
+  const p = bot.entity.position;
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e || e === bot.entity) continue;
+    if (e.objectType === 'Item' || (e.name && e.name.toLowerCase() === 'item')) {
+      if (e.position.distanceTo(p) < (maxDist || 16)) return true;
+    }
+  }
+  return false;
+}
+
+// 附近是否有成熟作物——纯感知、不移动（供 Rust 决策用 flag）。
+function hasNearbyCrop() {
+  if (!mcData) return false;
+  const p = bot.entity.position;
+  const crops = ['wheat', 'carrots', 'potatoes'];
+  for (let dx = -14; dx <= 14; dx++) {
+    for (let dz = -14; dz <= 14; dz++) {
+      const b = bot.blockAt(new Vec3(Math.floor(p.x) + dx, Math.floor(p.y), Math.floor(p.z) + dz), false);
+      if (b && crops.some(c => b.name === c)) return true;
+    }
+  }
+  return false;
 }
 
 // 任务原语：找最近的树（原木方块）→ 走过去 → 挖（工具使用第一刀：砍树）。
@@ -1156,80 +1209,8 @@ function wander(radius) {
   } catch (e) {}
 }
 
-// 自动模式：效用决策（argmax）——不是固定优先级顺序，而是给每个动作算「效用分」，
-// 选效用最高的。这是「决策」（算价值选最大），不是「反射」（固定顺序）。
-let autoMode = false;
-
-// 是否夜晚（日程调度的基础：夜=守夜/休息，昼=工作）。
-function isNight() {
-  return bot.time && (bot.time.timeOfDay > 13000 && bot.time.timeOfDay < 23000);
-}
-
-// 战斗索敌优先级（复刻 TLM Combat Plus）：正在攻击她的 > 最近的。
-function nearestHostileSmart(maxDist) {
-  let best = null;
-  for (const id in bot.entities) {
-    const e = bot.entities[id];
-    if (!e || e === bot.entity) continue;
-    if (!HOSTILE_MOBS.has(e.name)) continue;
-    const d = e.position.distanceTo(bot.entity.position);
-    if (d > maxDist) continue;
-    const attacking = d < 3; // 离得近=正在攻击她
-    const score = (attacking ? 1000 : 0) - d; // 攻击者 > 最近的
-    if (!best || score > best.score) best = { entity: e, dist: d, score };
-  }
-  return best ? best.entity : null;
-}
-
-// 效用分：每个动作的「现在值不值得做」= 需求紧迫度 + 环境机会。
-function actionUtilities() {
-  const threat = nearestHostileSmart(24);
-  const hungry = bot.food < 6 ? (6 - bot.food) / 6 : 0;
-  const thirsty = Needs.thirst > 0.5 ? (Needs.thirst - 0.5) / 0.5 : 0;
-  const cold = Needs.cold > 0.5 ? (Needs.cold - 0.5) / 0.5 : 0;
-  const survival = Math.max(hungry, thirsty, cold);
-  const hasLog = findNearestLog() !== null;
-  const night = isNight();
-  return [
-    { name: 'fight', score: threat ? 1.0 : 0, act: async () => { if (bot.health > 10) await fight(threat); else await flee(threat); } },
-    { name: 'survival', score: survival * 0.95, act: async () => { await autoSurvive(); } },
-    { name: 'collect', score: 0.5, act: async () => { await collectDrops(); } },
-    { name: 'resource', score: hasLog && !night ? 0.4 : 0, act: async () => { await chopNearestTree(); } },
-    { name: 'farm', score: !night ? 0.3 : 0, act: async () => { await farmOnce(); } },
-    { name: 'shear', score: !night ? 0.25 : 0, act: async () => { await shearSheep(); } },
-    { name: 'milk', score: !night ? 0.25 : 0, act: async () => { await milkCow(); } },
-    { name: 'rest', score: night ? 0.35 : 0.05, act: async () => { setActivity('rest', '守夜'); } },
-    { name: 'explore', score: night ? 0.02 : 0.1, act: async () => { await wander(16); } },
-  ];
-}
-
-// 生存动作（饿/渴/冷 里最急的那个）。
-async function autoSurvive() {
-  if (bot.food < 6) {
-    const f = findEdible();
-    if (f) { await eat(f); rememberGoodSpot(); return; }
-    const animals = nearbyAnimals(48);
-    if (animals.length) { await hunt(animals[0]); rememberGoodSpot(); return; }
-    await collectDrops();
-    return;
-  }
-  if (Needs.thirst > 0.5) {
-    const water = findNearbyWater(12);
-    if (water) {
-      setActivity('drink', '渴了喝水');
-      try { await bot.pathfinder.goto(new goals.GoalNearXZ(water.x, water.z, 1)); } catch (e) {}
-      Needs.thirst = Math.max(0, Needs.thirst - 0.5);
-      Needs.drinkCount++;
-    } else await wander(20);
-  }
-}
-
-async function autoDecide() {
-  const actions = actionUtilities();
-  // 选效用最高的动作。
-  const best = actions.reduce((a, b) => a.score > b.score ? a : b);
-  await best.act();
-}
+// 自动决策已常驻：决策模式（FEP 目标）+ 行动词汇表（McAction）都在 Rust 脑（minecraft_mind）。
+// her.js 只做感知（算环境 flag 喂给脑）+ 执行（按 Rust 出的具体动作跑原语），不再本地算效用分。
 
 // ---------------- 主循环：需求推进 + 决策 + 情绪 + 落盘 ----------------
 async function mainLoop() {
@@ -1255,7 +1236,7 @@ async function mainLoop() {
     const healthLvl = bot.health / 20;
 
     // 决策（不阻塞太久：每 tick 最多做一件动作）
-    try { await (autoMode ? autoDecide() : decide()); } catch (e) { console.log('[AYANE] 决策异常', e.message); }
+    try { await decide(); } catch (e) { console.log('[AYANE] 决策异常', e.message); }
 
     // 心跳：每 10 秒记一条实况（带位置+需求），稳定状态下实况流也不会空
     if (Needs.survivedTicks % 10 === 0) {

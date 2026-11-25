@@ -14,7 +14,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use life::minecraft_mind::{decide_oriented, Observation, Response};
+use life::minecraft_mind::{decide_oriented, McAction, Observation, Response};
 use life::pipeline::SharedBrain;
 
 const ADDR: &str = "127.0.0.1:17322";
@@ -75,5 +75,6 @@ fn default_response() -> Response {
         curiosity: 0.0,
         fear: 0.0,
         preferred_food: None,
+        action: McAction::Rest,
     }
 }

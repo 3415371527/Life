@@ -36,6 +36,16 @@ pub struct Observation {
     pub threat_distance: Option<f64>,
     /// 背包里是否有可吃的。
     pub has_food: bool,
+    /// 附近有掉落物（item 实体，可捡）。
+    pub has_drops: bool,
+    /// 附近有原木（可砍）。
+    pub has_log: bool,
+    /// 附近有成熟作物（可收）。
+    pub has_crop: bool,
+    /// 附近有羊（可剪毛）。
+    pub has_sheep: bool,
+    /// 附近有牛（可挤奶）。
+    pub has_cow: bool,
     /// 背包里可食物品的名称（供「常识」选最好吃的）。
     pub food_names: Vec<String>,
     /// 性格（风险厌恶，越大越谨慎）。由调用方传入，后续从 alaya/aesthetics 继承演化。
@@ -55,6 +65,11 @@ impl Observation {
             is_night: v.get("is_night").and_then(|x| x.as_bool()).unwrap_or(false),
             threat_distance: v.get("threat_distance").and_then(|x| x.as_f64()),
             has_food: v.get("has_food").and_then(|x| x.as_bool()).unwrap_or(false),
+            has_drops: v.get("has_drops").and_then(|x| x.as_bool()).unwrap_or(false),
+            has_log: v.get("has_log").and_then(|x| x.as_bool()).unwrap_or(false),
+            has_crop: v.get("has_crop").and_then(|x| x.as_bool()).unwrap_or(false),
+            has_sheep: v.get("has_sheep").and_then(|x| x.as_bool()).unwrap_or(false),
+            has_cow: v.get("has_cow").and_then(|x| x.as_bool()).unwrap_or(false),
             food_names: v
                 .get("food_names")
                 .and_then(|x| x.as_array())
@@ -91,6 +106,8 @@ pub struct Response {
     pub fear: f64,
     /// 优先吃的食物名（游戏常识：饱食点最高）；None = 无。
     pub preferred_food: Option<String>,
+    /// 具体 Minecraft 动作（FEP 目标 → 效用分解的产物，脑的最终输出，Node 只执行）。
+    pub action: McAction,
 }
 
 impl Response {
@@ -109,6 +126,7 @@ impl Response {
             curiosity,
             fear,
             preferred_food,
+            action: McAction::Rest, // 占位；decide/decide_oriented 会按最终 goal 覆盖。
         }
     }
 
@@ -121,12 +139,109 @@ impl Response {
             "curiosity": self.curiosity,
             "fear": self.fear,
             "preferred_food": self.preferred_food,
+            "action": self.action.as_str(),
         })
+    }
+}
+
+/// Minecraft 具体动作（脑→身体通路的最终词汇表）。
+///
+/// 这是 FEP 目标（flee/eat/explore/rest）的**下游分解**：`decide_oriented` 先定 goal（情绪+身份+滞后），
+/// 再由 `utility_decide` 在 goal 内用效用 + 环境门控选出这个具体动作。Node（her.js）只执行、不决策。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum McAction {
+    /// 战斗（威胁 + 血多）。
+    Fight,
+    /// 逃命（威胁 + 血少）。
+    Flee,
+    /// 吃（饿支配）。
+    Eat,
+    /// 喝水（渴支配）。
+    Drink,
+    /// 捡掉落物。
+    Collect,
+    /// 砍树（有原木 + 白天）。
+    Chop,
+    /// 收作物（有成熟作物 + 白天）。
+    Farm,
+    /// 剪羊毛（有羊 + 白天）。
+    Shear,
+    /// 挤奶（有牛 + 白天）。
+    Milk,
+    /// 休息/守夜。
+    Rest,
+    /// 探索。
+    Explore,
+}
+
+impl McAction {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McAction::Fight => "fight",
+            McAction::Flee => "flee",
+            McAction::Eat => "eat",
+            McAction::Drink => "drink",
+            McAction::Collect => "collect",
+            McAction::Chop => "chop",
+            McAction::Farm => "farm",
+            McAction::Shear => "shear",
+            McAction::Milk => "milk",
+            McAction::Rest => "rest",
+            McAction::Explore => "explore",
+        }
     }
 }
 
 /// 威胁距离阈值（格）：低于此触发「逃命」本能。
 pub const THREAT_DISTANCE: f64 = 14.0;
+
+/// FEP 目标的**下游**：给定最终 goal，在 goal 内用效用 + 环境门控选具体 `McAction`。
+///
+/// 这是「效用 argmax」的正确落点（codex 裁决）：不是平级于 FEP 的第二决策源，而是 FEP 定
+/// 目标之后、把目标分解成身体可执行的具体动作。环境门控（has_drops/has_log/…）让每个动作
+/// 只在前提满足时可达，避免「collect=0.5 无门控压死其余」的退化。
+pub fn utility_decide(goal: &str, obs: &Observation) -> McAction {
+    match goal {
+        // 威胁 → 战斗/逃命，按血量分（把 her.js 里 health>10 的阈值收进 Rust，避免死变体）。
+        "flee" => {
+            if obs.health > 10.0 {
+                McAction::Fight
+            } else {
+                McAction::Flee
+            }
+        }
+        // 亏空 → 渴/饿谁更急谁先（Rust 直接出 eat/drink，不再有 Node 侧 autoSurvive 残留分支）。
+        "eat" => {
+            let hungry = if obs.food < 6.0 { (6.0 - obs.food) / 6.0 } else { 0.0 };
+            let thirsty = if obs.thirst > 0.5 { (obs.thirst - 0.5) / 0.5 } else { 0.0 };
+            if thirsty > hungry {
+                McAction::Drink
+            } else {
+                McAction::Eat
+            }
+        }
+        "explore" => McAction::Explore,
+        // 稳态/舒适：工作动作 argmax，每个都有环境门控；无工作则夜守夜、昼探索。
+        "rest" => {
+            let night = obs.is_night;
+            let options = [
+                (McAction::Collect, if obs.has_drops { 0.5 } else { 0.0 }),
+                (McAction::Chop, if obs.has_log && !night { 0.4 } else { 0.0 }),
+                (McAction::Farm, if obs.has_crop && !night { 0.3 } else { 0.0 }),
+                (McAction::Shear, if obs.has_sheep && !night { 0.25 } else { 0.0 }),
+                (McAction::Milk, if obs.has_cow && !night { 0.25 } else { 0.0 }),
+                (McAction::Rest, if night { 0.35 } else { 0.05 }),
+                (McAction::Explore, if night { 0.02 } else { 0.1 }),
+            ];
+            options
+                .iter()
+                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(a, _)| *a)
+                .unwrap_or(McAction::Rest)
+        }
+        _ => McAction::Rest,
+    }
+}
 
 /// 无状态情感反射：`Observation → Response`。性格（risk_aversion）从 Observation 读。
 /// 这是「情绪/性格/审美挂钩」的最小映射（用 mind 阈值常量），不是完整 FEP 心智。
@@ -182,7 +297,10 @@ pub fn decide(obs: &Observation) -> Response {
 
     // 游戏常识：饿时优先吃饱食点最高的。
     let preferred_food = best_food(obs.food_names.iter().map(|s| s.as_str()));
-    Response::new(goal_str, valence, arousal, curiosity, fear, preferred_food.map(String::from))
+    let mut r = Response::new(goal_str, valence, arousal, curiosity, fear, preferred_food.map(String::from));
+    // FEP 目标 → 具体动作（下游分解）。
+    r.action = utility_decide(&r.goal, obs);
+    r
 }
 
 /// 带身份联想的决策：无状态情感反射 + 身份键控联想（识别块 → 动作倾向）。
@@ -206,6 +324,8 @@ pub fn decide_oriented(obs: &Observation, assoc: &Associative) -> Response {
         }
         Orientation::Neutral => {}
     }
+    // 身份联想可能把 goal 覆盖成 flee，故最终 goal 定稿后重算具体动作。
+    r.action = utility_decide(&r.goal, obs);
     r
 }
 
@@ -222,6 +342,11 @@ mod tests {
             is_night: false,
             threat_distance: None,
             has_food: true,
+            has_drops: false,
+            has_log: false,
+            has_crop: false,
+            has_sheep: false,
+            has_cow: false,
             food_names: vec![],
             risk_aversion: 1.0,
             stimulus_id: 0,
@@ -340,5 +465,101 @@ mod tests {
         // 对照：无身份学习 → 无威胁不逃（基础反射）。
         let r2 = decide_oriented(&o, &Associative::new(0.5));
         assert_ne!(r2.goal, "flee", "无身份学习时无威胁不应逃");
+    }
+
+    // ---- 效用决策（FEP 目标 → 具体动作）杀线：argmax 排序 + 环境门控 + 无死变体 ----
+
+    /// 威胁 + 血多 → 战斗；血少 → 逃命（health>10 阈值在 Rust，无死变体）。
+    #[test]
+    fn flee_goal_splits_fight_vs_flee_by_health() {
+        let mut o = obs();
+        o.health = 16.0;
+        assert_eq!(utility_decide("flee", &o), McAction::Fight);
+        o.health = 5.0;
+        assert_eq!(utility_decide("flee", &o), McAction::Flee);
+    }
+
+    /// 亏空 → 渴/饿谁更急谁先（Rust 直接出 drink/eat，无 Node 残留分支）。
+    #[test]
+    fn eat_goal_splits_drink_vs_eat_by_need() {
+        let mut o = obs();
+        o.food = 3.0; // 饿
+        o.thirst = 0.0; // 不渴
+        assert_eq!(utility_decide("eat", &o), McAction::Eat);
+        o.thirst = 0.9; // 更渴
+        assert_eq!(utility_decide("eat", &o), McAction::Drink);
+    }
+
+    /// explore 目标 → 探索。
+    #[test]
+    fn explore_goal_maps_to_explore() {
+        assert_eq!(utility_decide("explore", &obs()), McAction::Explore);
+    }
+
+    /// rest 目标内 argmax：环境门控，每个动作只在前提满足时可达（codex 修点）。
+    #[test]
+    fn rest_goal_gates_work_actions_by_env() {
+        // 无任何环境机会 + 白天 → 探索（0.1 > 休息 0.05）。
+        assert_eq!(utility_decide("rest", &obs()), McAction::Explore);
+        // 有掉落物 → 捡（0.5 最高）。
+        let mut o = obs();
+        o.has_drops = true;
+        assert_eq!(utility_decide("rest", &o), McAction::Collect);
+        // 有原木（白天）→ 砍（0.4）。
+        let mut o = obs();
+        o.has_log = true;
+        assert_eq!(utility_decide("rest", &o), McAction::Chop);
+        // 有成熟作物 → 收（0.3）。
+        let mut o = obs();
+        o.has_crop = true;
+        assert_eq!(utility_decide("rest", &o), McAction::Farm);
+        // 有羊 → 剪（0.25）。
+        let mut o = obs();
+        o.has_sheep = true;
+        assert_eq!(utility_decide("rest", &o), McAction::Shear);
+        // 有牛 → 挤奶（0.25）。
+        let mut o = obs();
+        o.has_cow = true;
+        assert_eq!(utility_decide("rest", &o), McAction::Milk);
+    }
+
+    /// 夜 → 守夜/休息压过探索；夜也不砍树/不收作物（日程调度）。
+    #[test]
+    fn night_gates_to_rest_and_blocks_work() {
+        let mut o = obs();
+        o.is_night = true;
+        o.has_log = true; // 夜里即使有原木也不砍
+        assert_eq!(utility_decide("rest", &o), McAction::Rest);
+    }
+
+    /// decide 全链路：Response.action 由最终 goal 分解，且身份覆盖 flee 后动作同步更新。
+    #[test]
+    fn decide_response_carries_action() {
+        let mut o = obs();
+        o.risk_aversion = 3.0; // 谨慎 → rest goal
+        let r = decide(&o);
+        assert_eq!(r.goal, "rest");
+        assert_eq!(r.action, utility_decide(&r.goal, &o));
+
+        // 身份覆盖 flee 后，动作应变成 Fight/Flee（而非残留 rest 动作）。
+        let mut assoc = Associative::new(0.5);
+        for _ in 0..50 {
+            assoc.learn(3, -0.8);
+        }
+        let mut o2 = obs();
+        o2.stimulus_id = 3;
+        o2.threat_distance = None;
+        o2.health = 16.0;
+        let r2 = decide_oriented(&o2, &assoc);
+        assert_eq!(r2.goal, "flee");
+        assert_eq!(r2.action, McAction::Fight);
+    }
+
+    /// JSON 序列化带 action 字段。
+    #[test]
+    fn response_json_has_action_field() {
+        let r = decide(&obs());
+        let s = r.to_json().to_string();
+        assert!(s.contains("\"action\""), "JSON 应带 action 字段");
     }
 }
