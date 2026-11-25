@@ -147,16 +147,42 @@ function nearestHostile(maxDist) {
 
 // 逃离某个实体：往反方向跑
 async function flee(from) {
+  bot.setControlState('sprint', true); // 疾步逃跑
   const me = bot.entity.position;
   const away = me.minus(from.position).normalize();
   const target = me.plus(away.scaled(18));
   try {
     // GoalNearXZ 只约束 XZ、Y 交给寻路——避免 Y 不可达导致原地打转。
     await bot.pathfinder.goto(new goals.GoalNearXZ(target.x, target.z, 1), 2500);
+    bot.setControlState('sprint', false);
     return true;
   } catch (e) {
+    bot.setControlState('sprint', false);
     return false;
   }
+}
+
+// 战斗：攻击 + 拉扯（边打边退，拉开距离减少挨打）+ 疾步。血低时调用方应改走 flee。
+async function fight(mob) {
+  setActivity('fight', '战斗：' + (mob.name || mob.username || '怪'));
+  bot.setControlState('sprint', true);
+  let hits = 0;
+  try {
+    while (hits < 12 && bot.health > 6 && mob.isValid !== false) {
+      // 面向并攻击。
+      await bot.lookAt(mob.position.offset(0, mob.height || 1, 0));
+      bot.attack(mob);
+      hits++;
+      // 拉扯：往远离 mob 的方向退 2 格，拉开距离。
+      const me = bot.entity.position;
+      const away = me.minus(mob.position).normalize();
+      const back = me.plus(away.scaled(2));
+      try { await bot.pathfinder.goto(new goals.GoalNearXZ(back.x, back.z, 1)); } catch (e) {}
+      await sleep(250);
+    }
+  } catch (e) {}
+  bot.setControlState('sprint', false);
+  return hits > 0;
 }
 
 // 附近的被动动物（食物来源）
@@ -495,8 +521,13 @@ async function decide() {
   switch (goal) {
     case 'flee': {
       if (threat) {
-        logEvent('danger', '有危险（' + threat.entity.name + '），转身逃命');
-        await flee(threat.entity);
+        // 有血就战斗（攻击+拉扯+疾步），血少就疾步逃命。
+        if (bot.health > 10) {
+          await fight(threat.entity);
+        } else {
+          logEvent('danger', '有危险（' + threat.entity.name + '），转身逃命');
+          await flee(threat.entity);
+        }
       }
       break;
     }
@@ -812,7 +843,7 @@ function wander(radius) {
 // ---------------- 主循环：需求推进 + 决策 + 情绪 + 落盘 ----------------
 async function mainLoop() {
   while (true) {
-    await sleep(1000);
+    await sleep(300); // 行动频率：1s → 300ms（更频繁地感知+决策）
     if (!bot.entity || !mcData) continue;
 
     // 暂停：本地控制台 stop 后，身体停下、不决策（但需求仍在涨）。
