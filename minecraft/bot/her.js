@@ -952,9 +952,13 @@ async function placePlanks() {
   try {
     await bot.equip(item, 'hand');
   } catch (e) { /* 有些版本 equip 不返回 promise */ }
-  const refPos = bot.entity.position.offset(0, -1, 0);
-  const refBlock = bot.blockAt(refPos, false);
-  if (!refBlock) { setActivity('place', '脚下没方块'); return false; }
+  // 放在「面前一格」的地面上，不是脚下（脚下会被自己挡住，放不进去——实测暴露的 bug）。
+  const p = bot.entity.position;
+  const yaw = bot.entity.yaw * Math.PI / 180;
+  const ax = Math.floor(p.x - Math.sin(yaw));
+  const az = Math.floor(p.z - Math.cos(yaw));
+  const refBlock = bot.blockAt(new Vec3(ax, Math.floor(p.y) - 1, az), false);
+  if (!refBlock) { setActivity('place', '面前没地面'); return false; }
   setActivity('place', '放方块');
   try {
     await bot.placeBlock(refBlock, new Vec3(0, 1, 0));

@@ -708,3 +708,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（复刻车万女仆行为 第一批：自动换工具/挖矿/拾取/钓鱼）**：her.js 加 `findNearestBlock`（泛化找方块，替换 findNearestLog）、`equipToolFor`（原木→斧/矿石→镐，自动换主手工具）、`mineBlock`（挖方块）、`collectDrops`（找物品实体走过去自动捡）、`fishOnce`（bot.fish）；chop 接自动换斧。控制台加 mine/collect/fish 命令。诚实：这是「复刻行为设计」非「抄 Java 代码」，每项待实测。农场/剪羊毛/挤奶/火把/远程弓是下一批。
 
 **续（复刻车万女仆行为 第二批：农场/剪羊毛/挤奶/火把/远程弓/繁殖/灭火）**：her.js 加 `findNearbyEntity`（通用找实体）、`farmOnce`（收成熟作物）、`shearSheep`/`milkCow`（activateEntity 右键）、`placeTorch`（放火把）、`shootBow`（拉弓蓄力放箭）、`breedAnimals`（喂动物）、`extinguishFire`（挖火方块）；fight 加「有弓且远→先远程射」；控制台加 farm/shear/milk/torch/breed/fire 命令。车万女仆行为清单全部复刻完（攻击/砍树/挖矿/拾取/钓鱼/农场/剪羊毛/挤奶/火把/远程/繁殖/灭火/疾步/自动换工具/合成/放方块/造屋）。诚实：全部待实测。
+
+**续（实测：MC 世界重建 + 行为验证）**：重建 MC 世界（删 world + 换 seed 20261126），她出生在丛林/森林（有树/草/花）。实测行为：chop ✓ / collect ✓ / craft ✗ / place ✗→✓。修 place：把方块放「面前一格地面」而非「脚下」（脚下被自己挡住）。craft 仍有 bug：bot.craft 配方 API 抛异常（recipesFor 签名/配方对象待对着真实 mineflayer 版本调试）。
