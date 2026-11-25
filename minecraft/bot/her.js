@@ -373,6 +373,14 @@ function startControlServer() {
         } else if (cmd.cmd === 'clear') {
           manualTarget = null;
           resp = { ok: true, msg: 'cleared manual target' };
+        } else if (cmd.cmd === 'chop') {
+          // 任务原语：砍最近的树（工具使用第一刀）。
+          paused = false;
+          manualTarget = null;
+          chopNearestTree().then(ok => {
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '砍了树' : '没砍到' }) + '\n'); } catch (e) {}
+          });
+          return; // 异步任务，不立即写 resp
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -544,6 +552,47 @@ function findNearbyWater(maxDist) {
     }
   }
   return null;
+}
+
+// 任务原语：找最近的树（原木方块）→ 走过去 → 挖（工具使用第一刀：砍树）。
+// 返回 {x,y,z} 或 null。用结构化感知（blockAt 查方块名），不是像素。
+function findNearestLog() {
+  if (!mcData) return null;
+  const p = bot.entity.position;
+  const R = 20;
+  let best = null;
+  for (let dx = -R; dx <= R; dx++) {
+    for (let dz = -R; dz <= R; dz++) {
+      for (let dy = -1; dy <= 4; dy++) {
+        const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy, z = Math.floor(p.z) + dz;
+        const b = bot.blockAt(new Vec3(x, y, z), false);
+        if (b && b.name && b.name.endsWith('_log')) {
+          const d = Math.hypot(dx, dz);
+          if (!best || d < best.d) best = { x, y, z, d };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// 砍树：找到→走→挖。返回 true/false（供任务树组合）。
+async function chopNearestTree() {
+  const log = findNearestLog();
+  if (!log) { setActivity('chop', '附近没树'); return false; }
+  setActivity('chop', '砍树');
+  try {
+    await bot.pathfinder.goto(new goals.GoalNear(log.x, log.y, log.z, 2));
+    const block = bot.blockAt(new Vec3(log.x, log.y, log.z), false);
+    if (block) {
+      await bot.dig(block);
+      logEvent('task', '砍倒了一棵树');
+      return true;
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
 }
 
 function wander(radius) {
