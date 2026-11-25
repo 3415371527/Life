@@ -433,6 +433,33 @@ function startControlServer() {
             try { socket.write(JSON.stringify({ ok, msg: ok ? '小木屋完成' : '任务失败' }) + '\n'); } catch (e) {}
           });
           return;
+        } else if (cmd.cmd === 'mine') {
+          // 挖矿：挖最近的矿石/石头（自动换镐）。
+          paused = true;
+          manualTarget = null;
+          mineBlock(['_ore', 'stone', 'cobblestone'], 20).then(ok => {
+            paused = false;
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '挖了方块' : '没挖到' }) + '\n'); } catch (e) {}
+          });
+          return;
+        } else if (cmd.cmd === 'collect') {
+          // 拾取掉落物。
+          paused = true;
+          manualTarget = null;
+          collectDrops().then(ok => {
+            paused = false;
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '捡了东西' : '附近没掉落物' }) + '\n'); } catch (e) {}
+          });
+          return;
+        } else if (cmd.cmd === 'fish') {
+          // 钓鱼。
+          paused = true;
+          manualTarget = null;
+          fishOnce().then(ok => {
+            paused = false;
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '钓鱼有收获' : '没钓到' }) + '\n'); } catch (e) {}
+          });
+          return;
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -614,16 +641,20 @@ function findNearbyWater(maxDist) {
 // 任务原语：找最近的树（原木方块）→ 走过去 → 挖（工具使用第一刀：砍树）。
 // 返回 {x,y,z} 或 null。用结构化感知（blockAt 查方块名），不是像素。
 function findNearestLog() {
+  return findNearestBlock(['_log'], 20);
+}
+
+// 通用找方块：找名字以任意后缀结尾的最近方块（砍树/挖矿共用）。
+function findNearestBlock(suffixes, R) {
   if (!mcData) return null;
   const p = bot.entity.position;
-  const R = 20;
   let best = null;
   for (let dx = -R; dx <= R; dx++) {
     for (let dz = -R; dz <= R; dz++) {
       for (let dy = -1; dy <= 4; dy++) {
         const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy, z = Math.floor(p.z) + dz;
         const b = bot.blockAt(new Vec3(x, y, z), false);
-        if (b && b.name && b.name.endsWith('_log')) {
+        if (b && b.name && suffixes.some(s => b.name.endsWith(s))) {
           const d = Math.hypot(dx, dz);
           if (!best || d < best.d) best = { x, y, z, d };
         }
@@ -631,6 +662,72 @@ function findNearestLog() {
     }
   }
   return best;
+}
+
+// 按方块类型自动切换主手工具（Maid Survival 的核心能力）：原木→斧，矿石/石头→镐。
+function equipToolFor(blockName) {
+  if (!blockName) return null;
+  let suffix = null;
+  if (blockName.endsWith('_log')) suffix = '_axe';
+  else if (blockName.includes('ore') || blockName === 'stone' || blockName === 'cobblestone') suffix = '_pickaxe';
+  if (!suffix) return null;
+  const tool = bot.inventory.items().find(i => i.name && i.name.endsWith(suffix));
+  if (tool) { try { bot.equip(tool, 'hand'); } catch (e) {} }
+  return tool;
+}
+
+// 挖矿/挖方块：找到指定类型的方块→走→换工具→挖。
+async function mineBlock(suffixes, R) {
+  const target = findNearestBlock(suffixes, R || 20);
+  if (!target) return false;
+  setActivity('mine', '挖方块');
+  try {
+    await bot.pathfinder.goto(new goals.GoalNear(target.x, target.y, target.z, 2));
+    const block = bot.blockAt(new Vec3(target.x, target.y, target.z), false);
+    if (block) {
+      equipToolFor(block.name);
+      await bot.dig(block);
+      logEvent('task', '挖了 ' + block.name);
+      return true;
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 拾取掉落物：找附近的物品实体，走过去自动捡起。
+async function collectDrops() {
+  const p = bot.entity.position;
+  let nearest = null;
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e || e === bot.entity) continue;
+    if (e.objectType === 'Item' || (e.name && e.name.toLowerCase() === 'item')) {
+      const d = e.position.distanceTo(p);
+      if (d < 16 && (!nearest || d < nearest.d)) nearest = { e, d };
+    }
+  }
+  if (!nearest) { setActivity('collect', '附近没掉落物'); return false; }
+  setActivity('collect', '捡掉落物');
+  try {
+    await bot.pathfinder.goto(new goals.GoalNearXZ(nearest.e.position.x, nearest.e.position.z, 1));
+    return true; // 靠近后 mineflayer 自动拾取
+  } catch (e) {
+    return false;
+  }
+}
+
+// 钓鱼：挥竿→等→收竿。需附近有水。
+async function fishOnce() {
+  setActivity('fish', '钓鱼');
+  try {
+    await bot.fish();
+    logEvent('task', '钓鱼有收获');
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 // 砍树：找到→走→挖。返回 true/false（供任务树组合）。
@@ -642,6 +739,7 @@ async function chopNearestTree() {
     await bot.pathfinder.goto(new goals.GoalNear(log.x, log.y, log.z, 2));
     const block = bot.blockAt(new Vec3(log.x, log.y, log.z), false);
     if (block) {
+      equipToolFor(block.name); // 自动换斧
       await bot.dig(block);
       logEvent('task', '砍倒了一棵树');
       return true;
