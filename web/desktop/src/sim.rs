@@ -508,8 +508,22 @@ impl Sim {
         }
     }
 
+    /// 基因组 → 2D 身体行为参数（让进化的结果真正改变「她」的行为，不是只进化 life 的 soma）。
+    /// 返回 (需求增长倍率, 觅食阈值, 探索概率)：
+    /// - metabolism_decay_raw → 饿/渴/冷多快（越高饿得越快、越难活）；
+    /// - instinct_threshold_raw → 何时觅食（越高越早去觅食）；
+    /// - generative_order_raw → 探索倾向（阶越高越好奇、越爱到处走）。
+    fn genome_params(&self) -> (f64, f64, f64) {
+        let need_scale = self.genome.metabolism_decay_raw.clamp(0.5, 2.0);
+        let seek = (self.genome.instinct_threshold_raw / 25.0).clamp(0.1, 0.8);
+        let explore = (0.1 + self.genome.generative_order_raw as f64 * 0.04).clamp(0.1, 0.5);
+        (need_scale, seek, explore)
+    }
+
     pub fn step(&mut self) {
         let e = self.edges;
+        // 进化的结果真正改变「她」的行为：基因组 → 需求增长倍率 / 觅食阈值 / 探索概率。
+        let (need_scale, seek_threshold, explore_prob) = self.genome_params();
         let prev_hunger = self.hunger;
         let prev_thirst = self.thirst;
         let prev_cold = self.cold;
@@ -550,8 +564,8 @@ impl Sim {
         }
 
         // —— 需求增长 ——
-        self.hunger = (self.hunger + HUNGER_RATE).min(1.0);
-        self.thirst = (self.thirst + THIRST_RATE).min(1.0);
+        self.hunger = (self.hunger + HUNGER_RATE * need_scale).min(1.0);
+        self.thirst = (self.thirst + THIRST_RATE * need_scale).min(1.0);
         let near_warm = self.objects.iter().any(|o| matches!(o.kind, ObjKind::Light | ObjKind::Tree) && self.dist_to(o) < 0.15);
         self.cold = if near_warm { (self.cold - COLD_RATE * 2.0).max(0.0) } else { (self.cold + COLD_RATE).min(1.0) };
 
@@ -559,7 +573,7 @@ impl Sim {
         let target: Option<(f64, f64)> = if self.orient == Orientation::Avoid && self.touching_id != 0 {
             // 逃离危险刺激：往触碰物的反方向跑。
             touching_pos.map(|(tx, ty)| (self.x - (tx - self.x), self.y - (ty - self.y)))
-        } else if self.hunger > 0.4 {
+        } else if self.hunger > seek_threshold {
             self.nearest_of(ObjKind::Food).map(|(i, _)| (self.objects[i].x, self.objects[i].y))
         } else if self.thirst > 0.5 {
             self.nearest_of(ObjKind::Water).map(|(i, _)| (self.objects[i].x, self.objects[i].y))
@@ -570,7 +584,7 @@ impl Sim {
         };
 
         // —— 移动 ——
-        let explore = if e.energy_to_exploration && self.energy <= 0.0 { 0.0 } else { 0.3 };
+        let explore = if e.energy_to_exploration && self.energy <= 0.0 { 0.0 } else { explore_prob };
         let (dx, dy) = if let Some((tx, ty)) = target {
             if self.rng.next_f64() > explore {
                 let ddx = tx - self.x;

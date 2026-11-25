@@ -98,7 +98,7 @@ bot.once('spawn', () => {
   // 第一人称 3D 画面（观测站页面 iframe 它）
   try {
     const { mineflayer: mineflayerViewer } = require('prismarine-viewer');
-    mineflayerViewer(bot, { port: VIEWER_PORT, firstPerson: true });
+    mineflayerViewer(bot, { port: VIEWER_PORT, firstPerson: true, viewDistance: 'short' });
     console.log('[AYANE] 第一人称画面已开：http://127.0.0.1:' + VIEWER_PORT + '/');
   } catch (e) {
     console.log('[AYANE] 3D 画面启动失败（降级：只有状态面板）：', e.message);
@@ -157,7 +157,8 @@ async function flee(from) {
   const away = me.minus(from.position).normalize();
   const target = me.plus(away.scaled(18));
   try {
-    await bot.pathfinder.goto(new goals.GoalNear(target.x, me.y, target.z, 1), 2500);
+    // GoalNearXZ 只约束 XZ、Y 交给寻路——避免 Y 不可达导致原地打转。
+    await bot.pathfinder.goto(new goals.GoalNearXZ(target.x, target.z, 1), 2500);
     return true;
   } catch (e) {
     return false;
@@ -447,7 +448,8 @@ function wander(radius) {
   const x = p.x + (Math.random() * 2 - 1) * radius;
   const z = p.z + (Math.random() * 2 - 1) * radius;
   try {
-    bot.pathfinder.setGoal(new goals.GoalNear(x, p.y, z, 2));
+    // GoalNearXZ 只约束 XZ、Y 交给寻路——随机目标不再因 Y 不可达而原地打转。
+    bot.pathfinder.setGoal(new goals.GoalNearXZ(x, z, 2));
   } catch (e) {}
 }
 

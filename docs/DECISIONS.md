@@ -671,3 +671,8 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **全仓 234 测试 0 失败 + observatory 3 测试绿 + her.js 语法 OK**。
 
 **续（进化接进运行循环 + 可视化）**：observatory `Sim` 加 `genome: Genome` + `generation: u64` + `evolution_history: Vec<(u64,u64)>`；`step()` 每 `EVOLUTION_INTERVAL=500` tick 调 `evolve_step()`（`generation_efficient` 变异 8 后代→帕累托选优→替换基因组 + `fitness` 记存活）。`to_json` 加 `generation/genome/evolution`。前端 `web/ds/index.html` 加进化面板（代数+基因组+适应度 sparkline 曲线）。测试 `evolution_loop_runs_generations` 绿——「她代代变异变强」现在是**一直自动在跑**的，不是只在 cargo test。observatory 4 测试绿。
+
+**续（进化结果接进 2D 行为 + Minecraft 优化）**：
+- **基因组→2D 行为**：`Sim::genome_params()` 把进化的 Genome 映射成 (需求增长倍率, 觅食阈值, 探索概率)——代谢衰减→饿多快、本能阈值→何时觅食、认知复杂度→探索倾向；`step()` 用这三个替换硬编码 HUNGER_RATE/0.4 阈值/0.3 探索。进化的结果**真正改变 2D 里「她」的行为**（不再只进化 life 的 soma）。
+- **Minecraft 原地打转**：`wander`/`flee` 的寻路目标从 `GoalNear`（约束 Y）改成 `GoalNearXZ`（只约束 XZ、Y 交寻路）——随机/逃离目标不再因 Y 不可达而原地打转。
+- **Minecraft 帧率**：viewer 加 `viewDistance:'short'`（渲染更少区块→更高 FPS）。
