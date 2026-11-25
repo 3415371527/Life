@@ -273,9 +273,10 @@ mod tests {
         assert!(brain.lock().unwrap().associative.known(3), "共享脑应有刺激 3 的学习记录");
     }
 
-    /// 1–6 功能耦合杀线：一条 pipeline 同时驱动 6 个方向的机制，互不脱节。
+    /// pipeline 串起 共享脑 + 探索 + 泛化（诚实口径：step 实际驱动的三条线；
+    /// 多驱动仲裁/Baldwin/协同演化是独立入口，见 codex 审计降级）。
     #[test]
-    fn all_six_directions_coupled_in_one_line() {
+    fn pipeline_wires_brain_explorer_generalization() {
         use crate::drives::{arbitrate, needs_to_drives};
         use crate::evolve::{fitness_with_learning, HeritableOrganism};
 

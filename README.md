@@ -74,7 +74,7 @@ Life/
 - [x] **身份键控联想学习（第50步）**：`src/associative.rs` 单刺激 Rescorla-Wagner——`learn(stimulus_id, outcome)` 学「是哪个刺激预测哪个后果」（`V[S] += α·(outcome−V[S])`），`salience(stimulus_id)=|V|` 是「有用度」判别量（非 |valence|+|next_valence|）。`orient(stimulus_id)` = 识别块产出 → 动作倾向（趋近/回避/中性），是身份进入**行为层**的唯一出口。身份特定判别放这里，`alaya` 保持低维压缩身份无关（分工，非缺陷）。反转测试杀「摸石头=摸树」坍缩。详见 DECISIONS 2026-11-25。
 - [x] **Minecraft 桥接身份（第51步）**：`Observation` 加 `stimulus_id`；`decide_oriented(obs, assoc)` 基础反射 + 身份联想（学到的危险刺激→无可见威胁也逃）；`mind_server` 持久 `Associative`（outcome 学习 + orient 决策）；`her.js` 送 `stimulus_id` + `outcome`（wellbeing 差分粗糙后果代理）。详见 DECISIONS 2026-11-25。
 - [x] **一条线 pipeline（第52步）**：`src/pipeline.rs` 把所有模块串成一条**闭环** step——识别(orient)→调制动作(action_override)→FEP 回路(soma+mind+memory+alaya, use_full_fep+λ=2)→associative.learn(关联)→consolidator.recall(巩固+SNN)→orient(识别产出)。**学习喂回决策**（学到的危险→保守、alaya bias 进决策、evolve 的 genome+fitness+reproduce 接进线）。测试 3 条：全模块同 step 驱动 / 危险 override 动作 / 可繁殖可评估。详见 DECISIONS 2026-11-25。
-- [x] **方向 1–6 功能耦合（第53步）**：`Pipeline` 重构为一条线同时驱动 6 方向——`brain: SharedBrain`（方向2）+ `explorer: AdaptiveExplorer`（方向5）；`step()` 接线方向 6 泛化（`orient_generalized`）+ 方向 5 探索门控 + 方向 4 Baldwin（use_full_fep）+ 方向 1/2 喂共享脑。集成测试 `all_six_directions_coupled_in_one_line`。**6 方向核心骨架全闭环**。详见 PROJECT-DIRECTIONS.md。
+- [x] **pipeline 串起 泛化→门控→FEP→feed→observe（第53步）**：`Pipeline` 的 `step()` 实际驱动 SharedBrain（方向2）+ explorer（方向5）+ 泛化 orient（方向6）；多驱动仲裁（方向3）、Baldwin（方向4）、协同演化（方向7）是**独立入口**，不在同一 step 被驱动（codex 审计降级，诚实口径）。详见 PROJECT-DIRECTIONS.md。
 
 当前 `cargo test` **230 测试 0 失败**（216 单元 + 14 集成 + 1 ignored bench）
 

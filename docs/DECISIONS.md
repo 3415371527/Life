@@ -656,3 +656,8 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（C 方案完整版·识别→动作闭环）**：observatory `Sim` 加 `orient: Orientation`（识别块产出）。完整版 C 闭环坐实——`step()` 里：触碰→`read_orient(touching_id)`（读本地缓存，`feed_brain` 改为**总是喂本地缓存 + 同步 mind_server**）→`orient==Avoid` 时决策目标覆盖成「逃离触碰物反方向」（识别到的危险真调制移动，不只是算出来）→ 后果→学习。`to_json` 加 `orient`（avoid/neutral/approach）+ `touching_id` 展示。对话 prompt 优化（脑子=Rust 项目/身体=2D，效价标注由 life mind 算出）。observatory 测试绿。
 
 **续（2D 生态危险刺激）**：加 `ObjKind::Thorn`（荆棘，stimulus_id=6）——碰到就割伤（冷+0.3、能量-0.3、效价-0.3），需求差分 outcome ≈ -0.3 明确负于 orient 的 -0.1 阈值。测试 `thorn_learns_danger_and_avoids`：反复割伤 → associative 学成负后果 → orient Avoid（识别→回避闭环可见化）。2D 生态现在有「食物→好、水→好、石头→中性、荆棘→坏」，orient 不再全是 Neutral。
+
+**续（codex 审计剩余工作，VERDICT=FAIL→诚实降级）**：
+三处过度宣称降级：①「一条线耦合 6 方向」→「pipeline 串起 泛化→门控→FEP→feed→observe，实际驱动 SharedBrain/explorer/generalize；多驱动仲裁/Baldwin/协同演化是独立入口」（README + 测试改名 `pipeline_wires_brain_explorer_generalization`）；②「跨身体共享 ✅」→「关联层共享已通，完整心智共享未通」（Minecraft 桥只共享无状态反射+身份联想，未接 memory/alaya/generative）；③「Baldwin ✅」→ 单代学习增益（Baldwin 实质是多代学习→选择→同化，单代平凡）。
+**补漏（更根本）**：多代 Baldwin、跨身体身份命名空间（2D/Minecraft 的 stimulus_id 是否同一套语义）、consolidation 固化未接运行时（无身体周期性触发）、orient 门控 vs explore 门控的仲裁。
+**codex 优先级**：第 5 条「泛化预测进决策」（2D 最便宜闭「预测→动作」环，加「泛化改变行为」测试）= 最高边际价值；诚实上先处理 Minecraft 桥浅层与「方向2 ✅」的矛盾。
