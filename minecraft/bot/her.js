@@ -304,6 +304,8 @@ function wellbeingNow() {
 function mindRequest(obs) {
   return new Promise((resolve) => {
     const net = require('net');
+    let settled = false;
+    const done = (r) => { if (!settled) { settled = true; resolve(r); } }; // 防双 resolve（error+timeout 竞态）
     const client = net.connect(MIND_PORT, MIND_HOST, () => {
       client.write(JSON.stringify(obs) + '\n');
     });
@@ -311,12 +313,13 @@ function mindRequest(obs) {
     client.on('data', (chunk) => {
       buf += chunk;
       if (buf.includes('\n')) {
-        try { resolve(JSON.parse(buf.trim())); } catch (e) { resolve(null); }
+        try { done(JSON.parse(buf.trim())); } catch (e) { done(null); }
         client.end();
       }
     });
-    client.on('error', () => resolve(null));
-    client.setTimeout(2000, () => { client.end(); resolve(null); });
+    client.on('error', () => done(null));
+    // 本地 TCP 应毫秒级响应，5000ms 超时给足余量（原 2000 偏紧，慢时误判断开）。
+    client.setTimeout(5000, () => { client.end(); done(null); });
   });
 }
 
