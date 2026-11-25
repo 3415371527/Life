@@ -1,11 +1,11 @@
 {
-  "at": 1795605507446,
+  "at": 1795605633545,
   "name": "AYANE",
   "world": "overworld",
   "pos": {
-    "x": 105.5,
-    "y": 62,
-    "z": -130.5
+    "x": 110.5,
+    "y": 64,
+    "z": -133
   },
   "health": 7.3,
   "food": 17,
@@ -13,26 +13,21 @@
   "healthLvl": 0.37,
   "hunger": 1,
   "thirst": 1,
-  "cold": 1,
-  "valence": -0.4,
-  "arousal": 0.39,
-  "fear": 0.36,
+  "cold": 0.98,
+  "valence": -0.09,
+  "arousal": 0.32,
+  "fear": 0.19,
   "curiosity": 0.5,
   "eatCount": 0,
   "drinkCount": 0,
-  "survivedTicks": 45630,
-  "lastText": "情感反射服务失联，保守休息",
-  "activity": "情感反射服务失联，保守休息",
+  "survivedTicks": 45675,
+  "lastText": "探索",
+  "activity": "探索",
   "actions": [
     {
-      "at": 1795605507445,
-      "kind": "rest",
-      "text": "情感反射服务失联，保守休息 · (106,-130) · 饿1.00 渴1.00 血7"
-    },
-    {
-      "at": 1795605505437,
-      "kind": "rest",
-      "text": "情感反射服务失联，保守休息"
+      "at": 1795605631541,
+      "kind": "move",
+      "text": "探索"
     }
   ],
   "inventory": [

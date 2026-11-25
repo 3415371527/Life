@@ -319,6 +319,25 @@ function stateJson() {
   };
 }
 
+// 2D 俯视 ASCII 地图：以她为中心、脚下那层的方块首字母（@ = 她自己）。本地程序「看」她。
+function mapJson() {
+  if (!bot.entity) return { ok: false, msg: 'not alive' };
+  const p = bot.entity.position;
+  const y = Math.floor(p.y);
+  const R = 10;
+  const grid = [];
+  for (let dz = -R; dz <= R; dz++) {
+    let row = '';
+    for (let dx = -R; dx <= R; dx++) {
+      if (dx === 0 && dz === 0) { row += '@'; continue; }
+      const b = bot.blockAt(new Vec3(Math.floor(p.x) + dx, y, Math.floor(p.z) + dz), false);
+      row += b && b.name ? b.name[0] : '.';
+    }
+    grid.push(row);
+  }
+  return { map: grid, center: { x: Math.floor(p.x), y, z: Math.floor(p.z) } };
+}
+
 function startControlServer() {
   const net = require('net');
   const server = net.createServer((socket) => {
@@ -337,6 +356,8 @@ function startControlServer() {
           resp = { ok: false, msg: 'bad json' };
         } else if (cmd.cmd === 'get') {
           resp = stateJson();
+        } else if (cmd.cmd === 'map') {
+          resp = mapJson();
         } else if (cmd.cmd === 'goto' && typeof cmd.x === 'number' && typeof cmd.z === 'number') {
           manualTarget = { x: cmd.x, z: cmd.z };
           paused = false;
