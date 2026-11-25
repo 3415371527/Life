@@ -519,7 +519,7 @@ function startControlServer() {
           extinguishFire().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '灭了火' : '没火' }) + '\n'); } catch (e) {} });
           return;
         } else if (cmd.cmd === 'auto') {
-          // 自动模式开关：开启后她按优先级仲裁自主行动（战斗→生存→采集→资源→农牧→探索）。
+          // 自动模式开关：开启后她按效用决策自主行动（效用分 argmax：战斗/生存/采集/资源/农牧/守夜/探索）。
           autoMode = !autoMode;
           paused = false;
           manualTarget = null;
