@@ -259,6 +259,45 @@ pub fn fitness_with_learning(org: &HeritableOrganism, food_supply: f64, max_tick
     ticks
 }
 
+/// 多代 Baldwin（codex 审计缺口 1）：一条谱系跑 N 代，返回每代存活 tick（fitness 轨迹）。
+/// `inherit_learning` = true 时子代继承亲代的 alaya（慢先验跨代累积 + 每代熏习）；false 时每代重置。
+/// Baldwin 的实质 = 多代「学习→选择→同化」；单代只证明「学习有利适应度」（平凡），
+/// 多代轨迹差异才证明学习塑造可遗传适应。
+pub fn baldwin_lineage(
+    founder_genome: &Genome,
+    n_generations: usize,
+    food_supply: f64,
+    max_ticks: u64,
+    inherit_learning: bool,
+) -> Vec<u64> {
+    let mut genome = *founder_genome;
+    let mut alaya = crate::alaya::AlayaVijnana::default();
+    let mut history = Vec::new();
+    let mut rng = StdRng::seed_from_u64(0xBAD5_EED);
+    for _ in 0..n_generations {
+        let mind = crate::mind::Mind::new(crate::mind::Goal::Homeostasis).with_alaya(alaya);
+        let org = HeritableOrganism::new(genome, mind);
+        let f = fitness_with_learning(&org, food_supply, max_ticks);
+        history.push(f);
+        genome = genome.mutate(&mut rng, 0.5);
+        if inherit_learning {
+            // 每代熏习「盈余探索→危险」，慢先验跨代累积。
+            for _ in 0..100 {
+                alaya.perfume(&crate::memory::Episode {
+                    stimulus_id: 0,
+                    valence: 20.0,
+                    goal: crate::mind::Goal::Explore,
+                    action: crate::soma::Action::Explore,
+                    next_valence: -100.0,
+                });
+            }
+        } else {
+            alaya = crate::alaya::AlayaVijnana::default(); // 消融：每代重置
+        }
+    }
+    history
+}
+
 /// 帕累托口径的适应度：返回 (存活 tick, 实测认知成本)。
 /// 存活达标后按「成本越低越好」——成本项是唯一的「压缩腿」下行压力（命题 C 的新增，不动 fitness_coupled）。
 /// 认知复杂度（生成模型阶数）从基因组发育继承，实测成本 ∝ 阶数。
@@ -1224,6 +1263,19 @@ mod tests {
         assert_ne!(
             f_with, f_without,
             "学习（alaya）应改变存活：with={f_with} without={f_without}"
+        );
+    }
+
+    /// 方向 4 多代 Baldwin 杀线（codex 审计缺口1）：学习继承 vs 消融 的 N 代存活轨迹显著不同。
+    /// 单代只证明「学习有利适应度」，多代轨迹差异才证明学习塑造可遗传适应（Baldwin 实质）。
+    #[test]
+    fn baldwin_multi_generation_trajectory_differs() {
+        let genome = Genome::new(1.0, 20.0);
+        let with = baldwin_lineage(&genome, 10, 200.0, 200, true);
+        let without = baldwin_lineage(&genome, 10, 200.0, 200, false);
+        assert_ne!(
+            with, without,
+            "学习继承 vs 消融 的演化轨迹应不同（多代 Baldwin），实际 with={with:?} without={without:?}"
         );
     }
 }

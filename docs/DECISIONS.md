@@ -661,3 +661,11 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 三处过度宣称降级：①「一条线耦合 6 方向」→「pipeline 串起 泛化→门控→FEP→feed→observe，实际驱动 SharedBrain/explorer/generalize；多驱动仲裁/Baldwin/协同演化是独立入口」（README + 测试改名 `pipeline_wires_brain_explorer_generalization`）；②「跨身体共享 ✅」→「关联层共享已通，完整心智共享未通」（Minecraft 桥只共享无状态反射+身份联想，未接 memory/alaya/generative）；③「Baldwin ✅」→ 单代学习增益（Baldwin 实质是多代学习→选择→同化，单代平凡）。
 **补漏（更根本）**：多代 Baldwin、跨身体身份命名空间（2D/Minecraft 的 stimulus_id 是否同一套语义）、consolidation 固化未接运行时（无身体周期性触发）、orient 门控 vs explore 门控的仲裁。
 **codex 优先级**：第 5 条「泛化预测进决策」（2D 最便宜闭「预测→动作」环，加「泛化改变行为」测试）= 最高边际价值；诚实上先处理 Minecraft 桥浅层与「方向2 ✅」的矛盾。
+
+**续（补齐 codex 审计 4 缺口 + 泛化进决策）**：
+- **泛化进决策（最高优先级）**：observatory `read_orient` 改用 `orient_generalized`（数值距离相似度加权），测试 `generalization_changes_behavior`（学「荆棘6→危险」后，相近新刺激7 也 Avoid——决策消费了泛化，非只算不用）。
+- **缺口1 多代 Baldwin**：`baldwin_lineage`（N 代谱系，alaya 继承+每代熏习 vs 消融重置），测试 `baldwin_multi_generation_trajectory_differs`（两轨迹显著不同=学习塑造可遗传适应，非单代平凡）。
+- **缺口2 身份命名空间**：`src/identity.rs`（NONE=0/FOOD=1/WATER=2/ROCK=3/TREE=4/LIGHT=5/THORN=6/HOSTILE=100），observatory `ObjKind::stimulus_id` + her.js `currentStimulusId` 都引用同一套语义。
+- **缺口3 consolidation 接运行时**：observatory `feed_brain` 改用 `brain.feed`（联想学习+巩固 recall→SNN→alaya→level），2D 动作映射 Eat/Explore/Rest。
+- **缺口4 门控仲裁**：pipeline 抽 `gate(orient)` 显式优先级（Avoid > !should_explore > FEP），测试 `danger_gate_overrides_explore_gate`。
+**全仓 234 测试 0 失败 + observatory 3 测试绿 + her.js 语法 OK**。

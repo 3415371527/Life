@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use life::associative::Orientation;
 use life::minecraft_mind::{decide, Observation};
 use life::pipeline::SharedBrain;
+use life::soma::Action;
 
 /// 简单本地 RNG（xorshift32 + Box-Muller 高斯），替代旧 crate `cyber-life-rust` 的 Rng。
 /// 生命体 2D 身体的随机移动/探索只需要均匀 + 高斯，不依赖任何外部 crate。
@@ -97,16 +98,15 @@ impl ObjKind {
             _ => None,
         }
     }
-    /// 刺激身份键（与 life crate 的 `stimulus_id: u32` 对齐；0=通用/无特定刺激）。
-    /// 稳定映射：Food=1, Water=2, Rock=3, Tree=4, Light=5, Thorn=6——「摸石头」≠「摸树」≠「摸荆棘」的身份来源。
+    /// 刺激身份键（统一命名空间 `life::identity`，codex 缺口2）：2D 和 Minecraft 用同一套语义。
     pub fn stimulus_id(&self) -> u32 {
         match self {
-            ObjKind::Food => 1,
-            ObjKind::Water => 2,
-            ObjKind::Rock => 3,
-            ObjKind::Tree => 4,
-            ObjKind::Light => 5,
-            ObjKind::Thorn => 6,
+            ObjKind::Food => life::identity::FOOD,
+            ObjKind::Water => life::identity::WATER,
+            ObjKind::Rock => life::identity::ROCK,
+            ObjKind::Tree => life::identity::TREE,
+            ObjKind::Light => life::identity::LIGHT,
+            ObjKind::Thorn => life::identity::THORN,
         }
     }
 }
@@ -453,12 +453,13 @@ impl Sim {
         decide(&obs).valence
     }
 
-    /// 方向 2「最高上限」+ C 完整版：把 outcome 喂给**共享脑**（mind_server TCP）并**总是喂本地缓存**，
-    /// 这样 `read_orient` 每步都能读到最新学习（本地缓存），mind_server 可达时再同步共享实例。
-    fn feed_brain(&mut self, stimulus_id: u32, outcome: f64) {
+    /// 方向 2「最高上限」+ C 完整版 + codex 缺口3（consolidation 接运行时）：
+    /// 把 outcome 喂给**共享脑**（`brain.feed` = 联想学习 + 记忆巩固 recall→SNN→alaya→level，
+    /// 不只是 associative.learn），并**总是喂本地缓存**；mind_server 可达时再同步共享实例。
+    fn feed_brain(&mut self, stimulus_id: u32, outcome: f64, valence: f64, action: Action) {
         use std::io::Write;
-        // 1. 总是喂本地（缓存，供 read_orient 读；与 mind_server 共享时本地也保留一份最新）。
-        self.brain.learn(stimulus_id, outcome);
+        // 1. 总是喂本地（缓存，供 read_orient 读）：feed 含巩固，运行时真的触发回忆→升级。
+        self.brain.feed(stimulus_id, outcome, valence, action);
         // 2. 尝试同步共享脑（mind_server）；失败过一次就不再重试（避免慢连接拖慢 10Hz loop）。
         if !self.brain_link_failed {
             let payload = format!("{{\"stimulus_id\":{stimulus_id},\"outcome\":{outcome}}}\n");
@@ -472,8 +473,11 @@ impl Sim {
     }
 
     /// 读共享脑（本地缓存）的 orient：识别块产出（这个刺激学成了好/坏 → 趋近/回避/中性）。
+    /// 用**泛化**（数值距离相似度加权），不是精确 stimulus_id——「摸到一块新荆棘」也能借鉴
+    /// 「摸过荆棘」的已有预测（codex 审计第 5 条：泛化预测进决策，不是只算不用）。
     fn read_orient(&self, stimulus_id: u32) -> Orientation {
-        self.brain.orient(stimulus_id)
+        let similarity = |x: u32, y: u32| 1.0 / (1.0 + (x as i64 - y as i64).abs() as f64);
+        self.brain.orient_generalized(stimulus_id, similarity)
     }
 
     pub fn step(&mut self) {
@@ -646,8 +650,14 @@ impl Sim {
         // 因为 valence 会在 1.0 饱和（吃几口就到顶、差分变 0），需求差分不饱和、能持续反映生存后果。
         let outcome = ((prev_hunger - self.hunger) + (prev_thirst - self.thirst) + (prev_cold - self.cold))
             .clamp(-1.0, 1.0);
-        // 方向 2 最高上限：喂共享脑（mind_server），不可达降级本地。
-        self.feed_brain(self.touching_id, outcome);
+        // 动作映射（供巩固的 alaya 桶）：吃/喝(1,2)→Eat，摸到东西(3..6)→Explore，没碰(0)→Rest。
+        let action = match self.touching_id {
+            1 | 2 => Action::Eat,
+            0 => Action::Rest,
+            _ => Action::Explore,
+        };
+        // 方向 2 最高上限 + 缺口3：喂共享脑（feed 含巩固），不可达降级本地。
+        self.feed_brain(self.touching_id, outcome, self.valence, action);
 
         self.tick += 1;
     }
@@ -825,5 +835,23 @@ mod tests {
         let thorn_v = s.brain.associative.predict(ObjKind::Thorn.stimulus_id());
         assert!(thorn_v < 0.0, "荆棘应学成负后果（危险），实际 {thorn_v}");
         assert_eq!(s.orient, Orientation::Avoid, "学到的危险应产出 Avoid");
+    }
+
+    /// 泛化预测进决策（codex 审计第 5 条）：学到的「荆棘(6)→危险」泛化到相近的新刺激(7)，
+    /// 让身体的决策输入（read_orient）产出 Avoid——泛化改变行为，不是只算不用。
+    #[test]
+    fn generalization_changes_behavior() {
+        let mut s = Sim::new(0xA7F3);
+        // 学到「荆棘(6)→危险」。
+        for _ in 0..50 {
+            s.brain.learn(ObjKind::Thorn.stimulus_id(), -0.8);
+        }
+        // 精确 predict(7) 仍是 0（没学过），但 read_orient(7) 经泛化应 Avoid（决策消费了泛化）。
+        assert_eq!(s.brain.associative.predict(7), 0.0, "精确预测未见过=0");
+        assert_eq!(
+            s.read_orient(7),
+            Orientation::Avoid,
+            "泛化应让相近新刺激(7)也 Avoid（泛化进决策）"
+        );
     }
 }

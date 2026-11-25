@@ -283,12 +283,12 @@ function setActivity(kind, text) {
 const MIND_HOST = '127.0.0.1';
 const MIND_PORT = 17322;
 
-// 识别块：把「眼前是什么」映射成稳定刺激身份键（与 Rust associative::stimulus_id 对齐）。
-// 当前最小版：敌对=100、食物=1、无=0；后续可扩到具体方块/生物种类。
+// 识别块：把「眼前是什么」映射成稳定刺激身份键（统一命名空间 life::identity，codex 缺口2）。
+// 值必须与 src/identity.rs 对齐：HOSTILE=100、FOOD=1、NONE=0——同一套语义，跨身体可共享。
 function currentStimulusId(threat, hasFood) {
-  if (threat) return 100;
-  if (hasFood) return 1;
-  return 0;
+  if (threat) return 100; // life::identity::HOSTILE
+  if (hasFood) return 1;   // life::identity::FOOD
+  return 0;                // life::identity::NONE
 }
 
 // 后果反馈（outcome）的状态：跨决策帧追踪「上次动作让处境变好还是变差」。

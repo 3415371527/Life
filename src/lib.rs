@@ -69,6 +69,7 @@ pub mod associative;
 pub mod pipeline;
 pub mod drives;
 pub mod explore;
+pub mod identity;
 
 /// 项目横幅与版本信息（纯描述，不涉及任何"已产生意识"类断言）。
 pub const BANNER: &str = "life v0.1.0 · 代谢体 × 脑子（骨架）";

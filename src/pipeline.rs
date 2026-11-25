@@ -137,6 +137,18 @@ impl Pipeline {
         Pipeline::with_genome(50.0, child_genome)
     }
 
+    /// 门控仲裁（codex 缺口4）：显式优先级——识别到的危险(Avoid) > 学到探索有害(!should_explore) > 正常 FEP。
+    /// 返回 Some(动作) = 门控覆盖；None = 交给 FEP 决策。
+    pub fn gate(&self, orient: Orientation) -> Option<Action> {
+        if orient == Orientation::Avoid {
+            return Some(Action::Rest); // 危险最高优先：逃（生存优先不被探索/好奇覆盖）
+        }
+        if !self.explorer.should_explore() {
+            return Some(Action::Rest); // 学到探索有害：停
+        }
+        None
+    }
+
     /// 一步一条线。返回 `(动作, 体感效价, 识别产出=动作倾向)`。
     ///
     /// - 动作：`coupling.step` 用完整 FEP 选出（soma/mind/memory/alaya/snn 都参与）。
@@ -148,11 +160,9 @@ impl Pipeline {
         let similarity = |x: u32, y: u32| 1.0 / (1.0 + (x as i64 - y as i64).abs() as f64);
         let orient = self.brain.orient_generalized(stimulus_id, similarity);
 
-        // 方向 1 + 6：学到的危险 → 保守（Avoid 覆盖 Rest）。
-        // 方向 5：学到探索有害 → 停止探索（覆盖 Rest）。
-        // 本能门仍在 metabolize 内保底（濒死仍被拉去吃）。
-        if orient == Orientation::Avoid || !self.explorer.should_explore() {
-            self.coupling.action_override = Some(Action::Rest);
+        // 门控仲裁（codex 缺口4）：显式优先级——识别到的危险(Avoid) > 学到探索有害(!should_explore) > 正常 FEP。
+        if let Some(gated) = self.gate(orient) {
+            self.coupling.action_override = Some(gated);
         }
 
         // FEP 回路（方向 4 的 Baldwin：use_full_fep 让 alaya 进决策）。
@@ -312,5 +322,17 @@ mod tests {
         let org = HeritableOrganism::new(p.genome, p.coupling.mind.clone());
         let f = fitness_with_learning(&org, 500.0, 100);
         assert!(f > 0, "Baldwin fitness 应存活");
+    }
+
+    /// 门控仲裁冲突杀线（codex 缺口4）：危险(Avoid) + 想探索(should_explore) → Avoid 赢（Rest）。
+    #[test]
+    fn danger_gate_overrides_explore_gate() {
+        let mut p = Pipeline::new(80.0);
+        for _ in 0..50 {
+            p.brain.learn(99, -0.8); // 学到刺激 99 危险
+        }
+        assert!(p.explorer.should_explore(), "explorer 初始应想探索");
+        assert_eq!(p.gate(Orientation::Avoid), Some(Action::Rest), "危险应压过探索门控");
+        assert_eq!(p.gate(Orientation::Neutral), None, "无危险+想探索应交给 FEP");
     }
 }
