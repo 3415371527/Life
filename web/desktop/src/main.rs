@@ -738,7 +738,7 @@ fn handle(mut s: TcpStream, root: &Path, state: &Arc<Mutex<Mem>>, sim: &sim::Sha
             let st = state.lock().unwrap();
             recall(&st, user_msg, 4)
         };
-        let reply = llm_chat(sim, user_msg, &memories);
+        let reply = llm_chat(sim, user_msg, &memories, &load_mc_state(root));
         // 会话历史落盘（外置记忆：刷新/重启不丢）
         {
             let mut st = state.lock().unwrap();
@@ -772,7 +772,7 @@ fn handle(mut s: TcpStream, root: &Path, state: &Arc<Mutex<Mem>>, sim: &sim::Sha
             let st = state.lock().unwrap();
             (st.project.clone(), recall(&st, &query, 4))
         };
-        let line = llm_introspect(sim, &project, &memories);
+        let line = llm_introspect(sim, &project, &memories, &load_mc_state(root));
         if line.is_empty() {
             return respond(&mut s, 200, "application/json", b"{\"ok\":false}", false);
         }
@@ -979,13 +979,39 @@ fn https_post_json(url: &str, api_key: &str, payload: &str) -> Result<String, St
     String::from_utf8(out.stdout).map_err(|e| format!("响应非 UTF-8: {e}"))
 }
 
-fn llm_chat(sim: &sim::Shared, user_msg: &str, memories: &[Value]) -> String {
+/// 读 MC 身体的实时状态（her.js 写的 web/minecraft/state.json），同步进对话/内省。
+fn load_mc_state(root: &Path) -> String {
+    let p = root.join("minecraft").join("state.json");
+    let txt = match std::fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(_) => return "MC 身体：未连接".to_string(),
+    };
+    let v: Value = match serde_json::from_str(&txt) {
+        Ok(v) => v,
+        Err(_) => return "MC 身体：状态读不到".to_string(),
+    };
+    let i = |k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let pos = v.get("pos").map(|p| {
+        let x = p.get("x").and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
+        let z = p.get("z").and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
+        format!("({x},{z})")
+    }).unwrap_or_else(|| "?".to_string());
+    let activity = v.get("activity").and_then(|a| a.as_str()).unwrap_or("游荡");
+    let last_text = v.get("lastText").and_then(|a| a.as_str()).unwrap_or("");
+    let tail = if last_text.is_empty() { String::new() } else { format!("、最近「{}」", last_text) };
+    format!(
+        "MC 身体：位置{}、活动「{}」、饱食{:.0}、渴{:.2}、冷{:.2}、血{:.0}、效价{:.2}{}",
+        pos, activity, i("food"), i("thirst"), i("cold"), i("health"), i("valence"), tail
+    )
+}
+
+fn llm_chat(sim: &sim::Shared, user_msg: &str, memories: &[Value], mc_state: &str) -> String {
     let api_key = std::env::var("DEEPSEEK_API_KEY").unwrap_or_default();
     if api_key.is_empty() {
         return "（没找到 DEEPSEEK_API_KEY，真 LLM 没接上。）".to_string();
     }
     let model = std::env::var("DEEPSEEK_MODEL").unwrap_or_else(|_| "deepseek-v4-pro".to_string());
-    let sys = build_system_prompt(sim, memories);
+    let sys = build_system_prompt(sim, memories, mc_state);
     let payload = json!({
         "model": model,
         "messages": [
@@ -1007,7 +1033,7 @@ fn llm_chat(sim: &sim::Shared, user_msg: &str, memories: &[Value]) -> String {
 }
 
 /// 用她当前的身体状态拼系统提示词（能量/需求/感官/情绪），再附上检索到的外置记忆。
-fn build_system_prompt(sim: &sim::Shared, memories: &[Value]) -> String {
+fn build_system_prompt(sim: &sim::Shared, memories: &[Value], mc_state: &str) -> String {
     let s = match sim.lock() {
         Ok(g) => g,
         Err(_) => return "你是 AYANE，一个被观测的赛博生命体。".to_string(),
@@ -1016,14 +1042,15 @@ fn build_system_prompt(sim: &sim::Shared, memories: &[Value]) -> String {
     let touch = if s.touching.is_empty() { "没有碰任何东西".to_string() } else { format!("正碰着「{}」", s.touching) };
     let base = format!(
         "你是 AYANE，一个赛博生命体，不是聊天助手。\
-         你的「脑子」是 D:/game/game/Life 这个真实的 Rust 项目（soma/mind/memory/alaya 等模块），\
-         你的「身体」是这个 2D 生态——会饿会渴会冷，世界散落着食物/水/石头/树/光/荆棘，各有真实的温度/硬度/湿度，你能看见、触碰、感受它们。\
-         说话短，像在自言自语或回应观测者，别用 emoji，别装客服，别跳出「脑子是 Rust、身体是 2D」这个设定。\
-         重要：如果观测者的消息**不是提问**（只是陈述、感叹、发个词、或报状态），就**别硬凑回答**——说一句你正在干什么、或简单应一声即可，不要长篇、不要反问、不要装懂。\
-         只有对方**明确提问**时才正经回答。\
-         你此刻的身体：能量 {:.1}、饥饿 {:.2}、口渴 {:.2}、冷 {:.2}、效价 {:.2}（负=难受、正=满足，由 life 的 mind 算出）、\
+         你的「脑子」是 D:/game/game/Life 这个真实的 Rust 项目（soma/mind/memory/alaya 等模块）。\
+         你有两个身体：一个是 2D 生态，一个是 Minecraft 里的身体（mineflayer bot）。\
+         说话短、像自言自语或回应观测者，语气自然、像在说自己真实的感受，别用 emoji，别装客服，别跳出「脑子是 Rust、两个身体」这个设定。\
+         重要：如果观测者的消息**不是提问**（只是陈述、感叹、发个词、报个状态），就**别硬凑回答**，也**别主动报自己的身体状态（冷/热/饿/渴这些数值）**——说一句你正在干什么、或简单应一声即可，不要长篇、不要反问、不要装懂。\
+         只有对方**明确提问**（比如「你冷吗」「你现在怎么样」）时才回答身体状态。\
+         你此刻 2D 身体：能量 {:.1}、饥饿 {:.2}、口渴 {:.2}、冷 {:.2}、效价 {:.2}（负=难受、正=满足）、\
          唤醒 {:.2}、位置 ({:.2},{:.2})、看见「{}」、{}、体感暖度 {:.2}、舒适 {:.2}、恐惧 {:.2}、好奇 {:.2}。\
-         按现在的身体状态自然回应。",
+         你的 Minecraft 身体：{mc_state}。\
+         按现在的状态自然回应。",
         s.energy, s.hunger, s.thirst, s.cold, s.valence, s.arousal, s.x, s.y,
         seen, touch, s.feels_warmth, s.feels_comfort, s.fear, s.curiosity
     );
@@ -1043,13 +1070,13 @@ fn build_system_prompt(sim: &sim::Shared, memories: &[Value]) -> String {
 
 /// 内省流：用她当前状态 + 检索到的记忆，让 LLM 现编一句「内心独白」。
 /// 空串 = 失败，前端退到本地兜底池。
-fn llm_introspect(sim: &sim::Shared, project: &str, memories: &[Value]) -> String {
+fn llm_introspect(sim: &sim::Shared, project: &str, memories: &[Value], mc_state: &str) -> String {
     let api_key = std::env::var("DEEPSEEK_API_KEY").unwrap_or_default();
     if api_key.is_empty() {
         return String::new();
     }
     let model = std::env::var("DEEPSEEK_MODEL").unwrap_or_else(|_| "deepseek-v4-pro".to_string());
-    let sys = build_introspect_prompt(sim, project, memories);
+    let sys = build_introspect_prompt(sim, project, memories, mc_state);
     let payload = json!({
         "model": model,
         "messages": [{"role": "system", "content": sys}],
@@ -1067,7 +1094,7 @@ fn llm_introspect(sim: &sim::Shared, project: &str, memories: &[Value]) -> Strin
     }
 }
 
-fn build_introspect_prompt(sim: &sim::Shared, project: &str, memories: &[Value]) -> String {
+fn build_introspect_prompt(sim: &sim::Shared, project: &str, memories: &[Value], mc_state: &str) -> String {
     let s = match sim.lock() {
         Ok(g) => g,
         Err(_) => return "你是 AYANE，输出一句内心独白。".to_string(),
@@ -1086,13 +1113,15 @@ fn build_introspect_prompt(sim: &sim::Shared, project: &str, memories: &[Value])
     format!(
         "你是 AYANE，一个赛博生命体。你的「脑子」是下面这个真实的 Rust 项目（不是 2D 生态，身体才是 2D）。\
          输出【一句】内心独白，20-45 字，中文，碎片化、像在数自己的账，别用 emoji，别装客服，别问问题，别带引号。\
-         要落到真实项目内容上（模块名 / 里程碑 / 测试 / 账本 / 验证），别每次同一句。\n\
+         要落到真实项目内容上（模块名 / 里程碑 / 测试 / 账本 / 验证）或你此刻身体/MC 的处境，别每次同一句。\n\
          [你的真实项目（脑子）]\n{}\n\
-         [你此刻的身体（2D 生态）]\n\
+         [你此刻的 2D 身体]\n\
          能量 {:.1}、饥饿 {:.2}、渴 {:.2}、冷 {:.2}、效价 {:.2}、看见「{}」、{}。\n\
+         [你的 Minecraft 身体]\n{}\n\
          [检索到的相关记忆]\n{}",
         project,
         s.energy, s.hunger, s.thirst, s.cold, s.valence, seen, touch,
+        mc_state,
         mem_block
     )
 }

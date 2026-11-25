@@ -690,3 +690,7 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 - **重复 boot 清理**：发现 4 个 `boot-her.cmd` 同时在跑 → 4 个同名 AYANE bot 互踢（"You logged in from another location"）。已杀 4 个 cmd + 所有 her.js。
 
 **续（MC 不动根因）**：满食满血但渴冷拉满（thirst=1/cold=1）时，效价公式 `(food-10)/10 - thirst*0.5 - cold*0.3` 净得 +0.2（正）→ 错误地「rest」不动。修：thirst/cold 权重加 `*0.8`/`*0.5`（拉满净得 -0.3 → 去觅水/取暖）。另 her.js「explore」加渴→找水喝（thirst 降 + drinkCount++）、冷→找暖（cold 降）——thirst 之前只涨不降（无喝水动作），补上。
+
+**续（对话优化 + MC 同步）**：
+- **拟人 + 非问不答**：系统提示词明确「两个身体（2D + Minecraft）」、语气自然；硬约束「非提问就简短应声，且**不主动报身体状态数值**，只有明确问才答」。
+- **MC 同步**：`load_mc_state`（读 her.js 写的 `web/minecraft/state.json`）把 MC 身体（位置/活动/饱食/渴/冷/血/效价/最近活动）接进聊天 + 内省流的系统提示词——对话同步 MC 身体，不只是 2D。
