@@ -25,7 +25,7 @@ fn send(stream: &mut TcpStream, payload: &str) -> Option<serde_json::Value> {
 fn main() {
     let mut stream = TcpStream::connect(ADDR).expect("连不上本地控制通道（her.js 没启动？）");
     println!("AYANE MC 控制台 · 已连 {ADDR}");
-    println!("命令：get / map / chop / craft / place / build / mine / collect / fish / goto <x> <z> / stop / resume / clear / quit\n");
+    println!("命令：get / map / chop / craft / place / build / mine / collect / fish / farm / shear / milk / torch / breed / fire / goto <x> <z> / stop / resume / clear / quit\n");
     let stdin = std::io::stdin();
     loop {
         print!("> ");
@@ -63,6 +63,12 @@ fn main() {
             "mine" => r#"{"cmd":"mine"}"#.to_string(),
             "collect" => r#"{"cmd":"collect"}"#.to_string(),
             "fish" => r#"{"cmd":"fish"}"#.to_string(),
+            "farm" => r#"{"cmd":"farm"}"#.to_string(),
+            "shear" => r#"{"cmd":"shear"}"#.to_string(),
+            "milk" => r#"{"cmd":"milk"}"#.to_string(),
+            "torch" => r#"{"cmd":"torch"}"#.to_string(),
+            "breed" => r#"{"cmd":"breed"}"#.to_string(),
+            "fire" => r#"{"cmd":"fire"}"#.to_string(),
             _ => {
                 println!("未知命令：{}", parts[0]);
                 continue;

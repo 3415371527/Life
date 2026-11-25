@@ -162,12 +162,22 @@ async function flee(from) {
   }
 }
 
-// 战斗：攻击 + 拉扯（边打边退，拉开距离减少挨打）+ 疾步。血低时调用方应改走 flee。
+// 战斗：攻击 + 拉扯（边打边退，拉开距离减少挨打）+ 疾步。有弓且 mob 远 → 远程先射。血低时调用方应改走 flee。
 async function fight(mob) {
   setActivity('fight', '战斗：' + (mob.name || mob.username || '怪'));
   bot.setControlState('sprint', true);
   let hits = 0;
   try {
+    // 有弓且 mob 距离 > 5 → 先远程射两箭。
+    const hasBow = bot.inventory.items().some(i => i.name === 'bow');
+    const dist = bot.entity.position.distanceTo(mob.position);
+    if (hasBow && dist > 5) {
+      for (let s = 0; s < 2; s++) {
+        if (mob.isValid === false) break;
+        await shootBow(mob);
+        await sleep(300);
+      }
+    }
     while (hits < 12 && bot.health > 6 && mob.isValid !== false) {
       // 面向并攻击。
       await bot.lookAt(mob.position.offset(0, mob.height || 1, 0));
@@ -460,6 +470,30 @@ function startControlServer() {
             try { socket.write(JSON.stringify({ ok, msg: ok ? '钓鱼有收获' : '没钓到' }) + '\n'); } catch (e) {}
           });
           return;
+        } else if (cmd.cmd === 'farm') {
+          paused = true; manualTarget = null;
+          farmOnce().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '收了作物' : '没作物' }) + '\n'); } catch (e) {} });
+          return;
+        } else if (cmd.cmd === 'shear') {
+          paused = true; manualTarget = null;
+          shearSheep().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '剪了羊毛' : '没羊' }) + '\n'); } catch (e) {} });
+          return;
+        } else if (cmd.cmd === 'milk') {
+          paused = true; manualTarget = null;
+          milkCow().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '挤了奶' : '没牛' }) + '\n'); } catch (e) {} });
+          return;
+        } else if (cmd.cmd === 'torch') {
+          paused = true; manualTarget = null;
+          placeTorch().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '插了火把' : '没火把' }) + '\n'); } catch (e) {} });
+          return;
+        } else if (cmd.cmd === 'breed') {
+          paused = true; manualTarget = null;
+          breedAnimals().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '喂了动物' : '没可喂' }) + '\n'); } catch (e) {} });
+          return;
+        } else if (cmd.cmd === 'fire') {
+          paused = true; manualTarget = null;
+          extinguishFire().then(ok => { paused = false; try { socket.write(JSON.stringify({ ok, msg: ok ? '灭了火' : '没火' }) + '\n'); } catch (e) {} });
+          return;
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -728,6 +762,145 @@ async function fishOnce() {
   } catch (e) {
     return false;
   }
+}
+
+// 通用找实体：找名字匹配的最近实体（剪羊毛/挤奶/繁殖共用）。
+function findNearbyEntity(names, maxDist) {
+  const p = bot.entity.position;
+  let best = null;
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e || e === bot.entity) continue;
+    const n = (e.name || '').toLowerCase();
+    if (names.some(s => n.includes(s))) {
+      const d = e.position.distanceTo(p);
+      if (d <= maxDist && (!best || d < best.d)) best = { e, d };
+    }
+  }
+  return best ? best.e : null;
+}
+
+// 农场（简化）：收获成熟作物（小麦/胡萝卜/土豆）。
+async function farmOnce() {
+  if (!mcData) return false;
+  setActivity('farm', '农场收获');
+  const p = bot.entity.position;
+  const crops = ['wheat', 'carrots', 'potatoes'];
+  for (let dx = -14; dx <= 14; dx++) {
+    for (let dz = -14; dz <= 14; dz++) {
+      const b = bot.blockAt(new Vec3(Math.floor(p.x) + dx, Math.floor(p.y), Math.floor(p.z) + dz), false);
+      if (b && crops.some(c => b.name === c)) {
+        try {
+          await bot.pathfinder.goto(new goals.GoalNear(b.position.x, b.position.y, b.position.z, 2));
+          await bot.dig(b);
+          logEvent('task', '收获了作物');
+          return true;
+        } catch (e) { return false; }
+      }
+    }
+  }
+  setActivity('farm', '附近没成熟作物');
+  return false;
+}
+
+// 剪羊毛：找羊→走过去→拿剪刀→右键剪。
+async function shearSheep() {
+  const sheep = findNearbyEntity(['sheep'], 16);
+  if (!sheep) { setActivity('shear', '附近没羊'); return false; }
+  setActivity('shear', '剪羊毛');
+  try {
+    await bot.pathfinder.goto(new goals.GoalNear(sheep.position.x, sheep.position.y, sheep.position.z, 2));
+    const shears = bot.inventory.items().find(i => i.name === 'shears');
+    if (shears) { try { await bot.equip(shears, 'hand'); } catch (e) {} }
+    await bot.activateEntity(sheep);
+    logEvent('task', '剪了羊毛');
+    return true;
+  } catch (e) { return false; }
+}
+
+// 挤奶：找牛→走过去→拿桶→右键挤。
+async function milkCow() {
+  const cow = findNearbyEntity(['cow', 'mooshroom'], 16);
+  if (!cow) { setActivity('milk', '附近没牛'); return false; }
+  setActivity('milk', '挤奶');
+  try {
+    await bot.pathfinder.goto(new goals.GoalNear(cow.position.x, cow.position.y, cow.position.z, 2));
+    const bucket = bot.inventory.items().find(i => i.name === 'bucket');
+    if (bucket) { try { await bot.equip(bucket, 'hand'); } catch (e) {} }
+    await bot.activateEntity(cow);
+    logEvent('task', '挤了奶');
+    return true;
+  } catch (e) { return false; }
+}
+
+// 插火把：拿火把→放在脚下方块上（照亮脚下）。
+async function placeTorch() {
+  const torch = bot.inventory.items().find(i => i.name === 'torch');
+  if (!torch) { setActivity('torch', '没火把'); return false; }
+  setActivity('torch', '插火把');
+  try {
+    await bot.equip(torch, 'hand');
+  } catch (e) {}
+  const refBlock = bot.blockAt(bot.entity.position.offset(0, -1, 0), false);
+  if (!refBlock) return false;
+  try {
+    await bot.placeBlock(refBlock, new Vec3(0, 1, 0));
+    logEvent('task', '插了火把');
+    return true;
+  } catch (e) { return false; }
+}
+
+// 远程弓：拿弓→面向→拉弓蓄力→放箭。
+async function shootBow(mob) {
+  const bow = bot.inventory.items().find(i => i.name === 'bow');
+  if (!bow) return false;
+  setActivity('bow', '远程射击');
+  try {
+    await bot.equip(bow, 'hand');
+    await bot.lookAt(mob.position.offset(0, mob.height || 1, 0));
+    await bot.activateItem(); // 拉弓
+    await sleep(800); // 蓄力
+    await bot.deactivateItem(); // 放箭
+    return true;
+  } catch (e) { return false; }
+}
+
+// 繁殖（简化）：找附近动物→拿对应食物→喂（真繁殖需两只，这里只做「喂」）。
+async function breedAnimals() {
+  const foodMap = [
+    { animals: ['cow', 'sheep', 'mooshroom'], food: 'wheat' },
+    { animals: ['pig'], food: 'carrot' },
+    { animals: ['chicken'], food: 'wheat_seeds' },
+  ];
+  for (const m of foodMap) {
+    const animal = findNearbyEntity(m.animals, 16);
+    if (!animal) continue;
+    const food = bot.inventory.items().find(i => i.name === m.food);
+    if (!food) continue;
+    setActivity('breed', '喂动物');
+    try {
+      await bot.pathfinder.goto(new goals.GoalNear(animal.position.x, animal.position.y, animal.position.z, 2));
+      await bot.equip(food, 'hand');
+      await bot.activateEntity(animal);
+      logEvent('task', '喂了动物');
+      return true;
+    } catch (e) { return false; }
+  }
+  setActivity('breed', '附近没可喂的动物');
+  return false;
+}
+
+// 灭火：找火方块→走→挖掉。
+async function extinguishFire() {
+  const fire = findNearestBlock(['fire'], 16);
+  if (!fire) { setActivity('fire', '附近没火'); return false; }
+  setActivity('fire', '灭火');
+  try {
+    await bot.pathfinder.goto(new goals.GoalNear(fire.x, fire.y, fire.z, 2));
+    const block = bot.blockAt(new Vec3(fire.x, fire.y, fire.z), false);
+    if (block) { await bot.dig(block); logEvent('task', '灭了火'); return true; }
+    return false;
+  } catch (e) { return false; }
 }
 
 // 砍树：找到→走→挖。返回 true/false（供任务树组合）。
