@@ -139,7 +139,9 @@ pub fn decide(obs: &Observation) -> Response {
         .unwrap_or(false);
 
     // 1. 效价（情绪）：食物 + 渴 + 冷 → 归一化。
-    let valence = ((obs.food - 10.0) / 10.0 - obs.thirst * 0.5 - obs.cold * 0.3).clamp(-1.0, 1.0);
+    // 渴/冷的权重加重：食物满(+1.0)不应压过「渴+冷全满」的危机——否则满血满食但渴冷拉满时
+    // 净效价还是正的，会错误地「休息」而不是去找水/取暖（= 原地不动）。
+    let valence = ((obs.food - 10.0) / 10.0 - obs.thirst * 0.8 - obs.cold * 0.5).clamp(-1.0, 1.0);
 
     // 2. 唤醒 + 恐惧：威胁/夜/低血。
     let arousal = ((obs.is_night as u8 as f64) * 0.3

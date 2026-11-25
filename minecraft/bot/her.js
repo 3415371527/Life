@@ -493,10 +493,29 @@ async function decide() {
       break;
     }
     case 'explore': {
-      setActivity('move', '探索');
-      // 好奇（Rust 出）→ 探索半径：越好奇走得越远。
-      const radius = 8 + (resp.curiosity || 0) * 24;
-      wander(radius);
+      // 渴/冷优先：真需求驱动，而不是无目的游荡。
+      if (Needs.thirst > 0.7) {
+        const water = findNearbyWater(12);
+        if (water) {
+          setActivity('drink', '渴了，去找水');
+          try { await bot.pathfinder.goto(new goals.GoalNearXZ(water.x, water.z, 1)); } catch (e) {}
+          // 到了水边 → 喝：渴降。
+          Needs.thirst = Math.max(0, Needs.thirst - 0.5);
+          Needs.drinkCount += 1;
+        } else {
+          setActivity('move', '渴，到处找水');
+          wander(20);
+        }
+      } else if (Needs.cold > 0.7) {
+        setActivity('move', '冷了，找暖处');
+        wander(16);
+        Needs.cold = Math.max(0, Needs.cold - 0.2); // 靠近光/树回暖
+      } else {
+        setActivity('move', '探索');
+        // 好奇（Rust 出）→ 探索半径：越好奇走得越远。
+        const radius = 8 + (resp.curiosity || 0) * 24;
+        wander(radius);
+      }
       break;
     }
     case 'rest': {

@@ -688,3 +688,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（进化持久化 + 重复 boot 清理）**：
 - **进化持久化**：`to_state`/`from_state` 加 `genome`（三基因）/`generation`/`evolution`（历史），进化状态随存档续命，不再每次重启归零。之前只存了身体状态，进化进度（第几代、基因组、历史）一重启就丢。
 - **重复 boot 清理**：发现 4 个 `boot-her.cmd` 同时在跑 → 4 个同名 AYANE bot 互踢（"You logged in from another location"）。已杀 4 个 cmd + 所有 her.js。
+
+**续（MC 不动根因）**：满食满血但渴冷拉满（thirst=1/cold=1）时，效价公式 `(food-10)/10 - thirst*0.5 - cold*0.3` 净得 +0.2（正）→ 错误地「rest」不动。修：thirst/cold 权重加 `*0.8`/`*0.5`（拉满净得 -0.3 → 去觅水/取暖）。另 her.js「explore」加渴→找水喝（thirst 降 + drinkCount++）、冷→找暖（cold 降）——thirst 之前只涨不降（无喝水动作），补上。
