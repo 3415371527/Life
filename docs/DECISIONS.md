@@ -669,3 +669,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 - **缺口3 consolidation 接运行时**：observatory `feed_brain` 改用 `brain.feed`（联想学习+巩固 recall→SNN→alaya→level），2D 动作映射 Eat/Explore/Rest。
 - **缺口4 门控仲裁**：pipeline 抽 `gate(orient)` 显式优先级（Avoid > !should_explore > FEP），测试 `danger_gate_overrides_explore_gate`。
 **全仓 234 测试 0 失败 + observatory 3 测试绿 + her.js 语法 OK**。
+
+**续（进化接进运行循环 + 可视化）**：observatory `Sim` 加 `genome: Genome` + `generation: u64` + `evolution_history: Vec<(u64,u64)>`；`step()` 每 `EVOLUTION_INTERVAL=500` tick 调 `evolve_step()`（`generation_efficient` 变异 8 后代→帕累托选优→替换基因组 + `fitness` 记存活）。`to_json` 加 `generation/genome/evolution`。前端 `web/ds/index.html` 加进化面板（代数+基因组+适应度 sparkline 曲线）。测试 `evolution_loop_runs_generations` 绿——「她代代变异变强」现在是**一直自动在跑**的，不是只在 cargo test。observatory 4 测试绿。

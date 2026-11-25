@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use life::associative::Orientation;
+use life::evolve::{fitness, generation_efficient, Genome};
 use life::minecraft_mind::{decide, Observation};
 use life::pipeline::SharedBrain;
 use life::soma::Action;
@@ -53,6 +54,8 @@ pub const THIRST_RATE: f64 = 0.013;
 pub const COLD_RATE: f64 = 0.008;
 pub const MOVE_COST: f64 = 0.004;
 pub const BASE_SPEED: f64 = 0.020;
+/// 连续进化间隔：每这么多 tick 跑一代（10Hz 下 500 tick = 50 秒一代）。
+pub const EVOLUTION_INTERVAL: u64 = 500;
 
 /// 物件类型。
 #[derive(Clone, Copy, PartialEq)]
@@ -188,6 +191,12 @@ pub struct Sim {
     /// 识别块产出（life 的 associative.orient）：学到的「这个刺激是好是坏 → 趋近/回避/中性」。
     /// 完整版 C 的关键——不只是算出来，还拿去调制移动（Avoid→逃离）。
     pub orient: Orientation,
+    /// 可遗传基因组（life 的 Genome）：连续进化循环的载体——每 N 步变异+选择一代。
+    pub genome: Genome,
+    /// 进化代数（从 0 起，每完成一代 +1）。
+    pub generation: u64,
+    /// 进化历史：[(代数, 该代最优存活 tick)]，供 UI 画「代代变强」曲线。
+    pub evolution_history: Vec<(u64, u64)>,
     pub feels_warmth: f64,    // 感受到的暖 0..1
     pub feels_comfort: f64,   // 舒适度 0..1
     pub memory: Vec<(f64, f64)>, // 记住的物件位置
@@ -236,6 +245,9 @@ impl Sim {
             brain: SharedBrain::new(),
             brain_link_failed: false,
             orient: Orientation::Neutral,
+            genome: Genome::new(1.0, 10.0),
+            generation: 0,
+            evolution_history: Vec::new(),
             feels_warmth: 0.5,
             feels_comfort: 0.6,
             memory: Vec::new(),
@@ -387,6 +399,9 @@ impl Sim {
             brain: SharedBrain::new(), // 重启重置（全新共享脑，隔离杀线）
             brain_link_failed: false,
             orient: Orientation::Neutral,
+            genome: Genome::new(1.0, 10.0),
+            generation: 0,
+            evolution_history: Vec::new(),
             feels_warmth: f("feels_warmth", 0.5),
             feels_comfort: f("feels_comfort", 0.6),
             memory,
@@ -478,6 +493,19 @@ impl Sim {
     fn read_orient(&self, stimulus_id: u32) -> Orientation {
         let similarity = |x: u32, y: u32| 1.0 / (1.0 + (x as i64 - y as i64).abs() as f64);
         self.brain.orient_generalized(stimulus_id, similarity)
+    }
+
+    /// 连续进化（把「进化」从测试函数接进运行循环）：每 EVOLUTION_INTERVAL 步跑一代——
+    /// 变异 8 个后代 → 帕累托选优 → 替换当前基因组，记录 (代数, 最优存活) 供 UI 画曲线。
+    /// 这样「她的基因组代代变异变强」是**一直自动在跑**的，不是只在 cargo test 里。
+    fn evolve_step(&mut self) {
+        let seed = self.tick ^ 0xE0E0;
+        if let Some(best) = generation_efficient(&self.genome, seed, 8, 200.0, 100) {
+            let surv = fitness(&best, 200.0, 100);
+            self.genome = best;
+            self.generation += 1;
+            self.evolution_history.push((self.generation, surv));
+        }
     }
 
     pub fn step(&mut self) {
@@ -660,6 +688,11 @@ impl Sim {
         self.feed_brain(self.touching_id, outcome, self.valence, action);
 
         self.tick += 1;
+
+        // 连续进化：每 EVOLUTION_INTERVAL 步跑一代（自动、一直在跑，不是只在测试里）。
+        if self.tick % EVOLUTION_INTERVAL == 0 {
+            self.evolve_step();
+        }
     }
 
     pub fn energy_disp(&self) -> f64 {
@@ -673,6 +706,13 @@ impl Sim {
         }).collect();
         json!({
             "tick": self.tick,
+            "generation": self.generation,
+            "genome": {
+                "metabolism_decay_raw": (self.genome.metabolism_decay_raw * 1000.0).round() / 1000.0,
+                "instinct_threshold_raw": (self.genome.instinct_threshold_raw * 1000.0).round() / 1000.0,
+                "generative_order_raw": self.genome.generative_order_raw,
+            },
+            "evolution": self.evolution_history.iter().map(|(g, f)| json!({"generation": g, "fitness": f})).collect::<Vec<_>>(),
             "energy": (self.energy * 1000.0).round() / 1000.0,
             "energy_disp": (self.energy_disp() * 1000.0).round() / 1000.0,
             "valence": (self.valence * 1000.0).round() / 1000.0,
@@ -853,5 +893,16 @@ mod tests {
             Orientation::Avoid,
             "泛化应让相近新刺激(7)也 Avoid（泛化进决策）"
         );
+    }
+
+    /// 连续进化杀线：跑 > EVOLUTION_INTERVAL 步，进化循环自动触发至少一代（接进运行循环，非只在测试）。
+    #[test]
+    fn evolution_loop_runs_generations() {
+        let mut s = Sim::new(0xA7F3);
+        for _ in 0..(EVOLUTION_INTERVAL + 1) {
+            s.step();
+        }
+        assert!(s.generation >= 1, "连续进化应至少跑了一代");
+        assert!(!s.evolution_history.is_empty(), "进化历史应有记录");
     }
 }

@@ -4181,6 +4181,14 @@ boot();
   badge.textContent = 'SIM';
   document.body.appendChild(badge);
 
+  /* 进化面板：显示代数 + 基因组 + 适应度曲线（可视化「她代代变强」的连续进化过程） */
+  const evo = document.createElement('div');
+  evo.style.cssText = 'position:fixed;right:12px;bottom:28px;z-index:40;font:10px/1.6 Consolas,monospace;'
+    + 'color:#7FE0B0;background:rgba(6,16,26,.82);padding:8px 10px;border:1px solid rgba(127,224,176,.25);'
+    + 'border-radius:8px;letter-spacing:.05em;pointer-events:none;max-width:230px';
+  evo.textContent = '进化 · 未启动';
+  document.body.appendChild(evo);
+
 
   async function pull(){
     try {
@@ -4227,9 +4235,25 @@ boot();
         if (j.edges) EDGES_LIVE = j.edges;
       }
       if (!window.LIVE_OK) { window.LIVE_OK = true; }
-      badge.textContent = 'LIVE · niche #' + j.tick;
+      badge.textContent = 'LIVE · GEN #' + (j.generation||0) + ' · tick ' + j.tick;
       badge.style.color = '#7FE0B0';
       badge.title = 'energy_raw=' + j.energy + '  err=' + j.err + '  D=' + j.D;
+
+      /* 进化面板：代数 + 基因组 + 适应度 sparkline */
+      if (j.generation !== undefined) {
+        const g = j.genome || {};
+        const hist = j.evolution || [];
+        const last = hist.length ? hist[hist.length - 1].fitness : 0;
+        const spark = hist.slice(-30).map(h => {
+          const f = Math.min(h.fitness / 100, 1); // 归一化 0..1（fitness=存活 tick，上限~100）
+          const hpx = Math.round(8 + (1 - f) * 34);
+          return '<i style="display:inline-block;width:3px;height:' + hpx + 'px;background:#7FE0B0;margin-right:1px;vertical-align:bottom"></i>';
+        }).join('');
+        evo.innerHTML = '<b style="color:#E8FFF0">进化</b> · 第 ' + j.generation + ' 代<br>'
+          + '代谢 ' + (g.metabolism_decay_raw ?? '-') + ' · 本能 ' + (g.instinct_threshold_raw ?? '-') + ' · 阶 ' + (g.generative_order_raw ?? '-') + '<br>'
+          + '最优存活 ' + last + ' tick<br>'
+          + spark;
+      }
     } catch (e) {
       failCount++;
       if (failCount > 6 && window.LIVE_OK) {
