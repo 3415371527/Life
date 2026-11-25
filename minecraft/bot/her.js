@@ -706,16 +706,42 @@ const TASKS = {
     }
     return true;
   },
+
+  // 砌墙：地板四周一圈（1 层高），留一个门洞（默认 (0,1) 不放）。
+  async placeWalls(w, d) {
+    const planksId = mcData.itemsByName['oak_planks']?.id;
+    if (planksId === undefined) return false;
+    const item = bot.inventory.items().find(i => i.type === planksId);
+    if (!item) return false;
+    try { await bot.equip(item, 'hand'); } catch (e) {}
+    const p = bot.entity.position;
+    const sx = Math.floor(p.x), sy = Math.floor(p.y), sz = Math.floor(p.z);
+    for (let dx = 0; dx < w; dx++) {
+      for (let dz = 0; dz < d; dz++) {
+        const isEdge = (dx === 0 || dx === w - 1 || dz === 0 || dz === d - 1);
+        if (!isEdge) continue;
+        if (dx === 0 && dz === 1) continue; // 门洞
+        const tx = sx + dx, tz = sz + dz;
+        try { await bot.pathfinder.goto(new goals.GoalNear(tx, sy, tz, 1)); } catch (e) {}
+        // 墙 = 地板方块的上方一层（参考地板方块，放 +Y）。
+        const floorBlock = bot.blockAt(new Vec3(tx, sy, tz), false);
+        if (!floorBlock) continue;
+        try { await bot.placeBlock(floorBlock, new Vec3(0, 1, 0)); } catch (e) {}
+      }
+    }
+    return true;
+  },
 };
 
 // 任务树：高层目标 → 步骤序列。
 const GOAL_TREE = {
   build_hut: {
-    label: '造 3×3 木地板',
+    label: '造 3×3 木屋（地板+墙）',
     steps: [
       { name: '砍 4 棵树', fn: () => TASKS.collectLogs(4) },
       { name: '合成 16 块木板', fn: () => TASKS.craftPlanksN(16) },
-      { name: '铺 3×3 地板（9 块木板）', fn: () => TASKS.placeFloor(3, 3) },
+      { name: '铺 3×3 地板（9 块）', fn: () => TASKS.placeFloor(3, 3) },
+      { name: '砌墙（一周圈留门）', fn: () => TASKS.placeWalls(3, 3) },
     ],
   },
 };
