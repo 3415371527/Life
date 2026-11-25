@@ -381,6 +381,20 @@ function startControlServer() {
             try { socket.write(JSON.stringify({ ok, msg: ok ? '砍了树' : '没砍到' }) + '\n'); } catch (e) {}
           });
           return; // 异步任务，不立即写 resp
+        } else if (cmd.cmd === 'craft') {
+          paused = false;
+          manualTarget = null;
+          craftPlanks().then(ok => {
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '合成了木板' : '没合成' }) + '\n'); } catch (e) {}
+          });
+          return;
+        } else if (cmd.cmd === 'place') {
+          paused = false;
+          manualTarget = null;
+          placePlanks().then(ok => {
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '放了方块' : '没放' }) + '\n'); } catch (e) {}
+          });
+          return;
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -590,6 +604,48 @@ async function chopNearestTree() {
       return true;
     }
     return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 任务原语：合成木板（原木 → 木板，2x2 配方，无需工作台）。
+async function craftPlanks() {
+  if (!mcData) return false;
+  const planksId = mcData.itemsByName['oak_planks']?.id;
+  const logId = mcData.itemsByName['oak_log']?.id;
+  if (planksId === undefined || logId === undefined) return false;
+  const log = bot.inventory.items().find(i => i.type === logId);
+  if (!log) { setActivity('craft', '没原木，先砍树'); return false; }
+  const recipe = bot.recipesFor(planksId, 4, null)[0];
+  if (!recipe) { setActivity('craft', '没配方'); return false; }
+  setActivity('craft', '合成木板');
+  try {
+    await bot.craft(recipe, 1, null);
+    logEvent('task', '合成了木板');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 任务原语：放方块——把手中的木板放在脚下方块上面。
+async function placePlanks() {
+  if (!mcData) return false;
+  const planksId = mcData.itemsByName['oak_planks']?.id;
+  const item = bot.inventory.items().find(i => i.type === planksId);
+  if (!item) { setActivity('place', '没木板，先合成'); return false; }
+  try {
+    await bot.equip(item, 'hand');
+  } catch (e) { /* 有些版本 equip 不返回 promise */ }
+  const refPos = bot.entity.position.offset(0, -1, 0);
+  const refBlock = bot.blockAt(refPos, false);
+  if (!refBlock) { setActivity('place', '脚下没方块'); return false; }
+  setActivity('place', '放方块');
+  try {
+    await bot.placeBlock(refBlock, new Vec3(0, 1, 0));
+    logEvent('task', '放了一块木板');
+    return true;
   } catch (e) {
     return false;
   }
