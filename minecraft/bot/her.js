@@ -98,7 +98,7 @@ bot.once('spawn', () => {
   // 第一人称 3D 画面（观测站页面 iframe 它）
   try {
     const { mineflayer: mineflayerViewer } = require('prismarine-viewer');
-    mineflayerViewer(bot, { port: VIEWER_PORT, firstPerson: true, viewDistance: 'short' });
+    mineflayerViewer(bot, { port: VIEWER_PORT, firstPerson: true, viewDistance: 4 });
     console.log('[AYANE] 第一人称画面已开：http://127.0.0.1:' + VIEWER_PORT + '/');
   } catch (e) {
     console.log('[AYANE] 3D 画面启动失败（降级：只有状态面板）：', e.message);

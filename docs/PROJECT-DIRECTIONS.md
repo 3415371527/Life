@@ -65,13 +65,17 @@
 
 **落实**：`associative.rs` 加 `predict_generalized(stimulus_id, similarity)`（按与已学刺激的相似度加权平均预测，无相似→0）。测试 2 条：`generalization_predicts_similar_stimuli`（新石头泛化到 0.5、新树到 -0.5，精确 predict 仍是 0）、`generalization_monotonic_in_similarity`（越接近 rock 预测越正、越接近 tree 越负=单调）。**全仓 229 测试 0 失败**。
 
-### 方向 7【双向协同演化】（原「开放式」降级）— ⚠️ 最小可测版已落，完整版=研究议程
+### 方向 7【双向协同演化】（原「开放式」降级）— ✅ 完整版已落（K1/K2/K3）
 
-**codex 一审裁决**：「开放式」不可证伪（无法演示无限）、无公认形式化定义，坚持是过度声明；真增量=「双向协同演化最小可测版」。三条承重杀线：K1 解驱动出新环境（饱和→生成旧策略不适用的新环境）、K2 行为描述子用**动作分布**（非结果变量），阈值锚定**跨种子零假设**、K3 held-out 评测（冻结独立集，非解驱动）。
+**codex 一审裁决**：「开放式」不可证伪（无法演示无限）、无公认形式化定义，坚持是过度声明；真增量=「双向协同演化」。三条承重杀线：K1 解驱动出新环境、K2 动作分布+跨种子零假设、K3 held-out 评测。
 
-**已落（最小可测版）**：`measure_action_distribution`（跑完整 FEP 回路数 Eat/Rest/Explore 比例=策略描述子，非存活/成本）。测试 `coevolution_env_drives_strategy_change`：同一解在易/难环境下动作分布距离 > 0.2（环境驱动换策略，非换种子）。**全仓 231 测试 0 失败**。
+**已落（完整版）**：
+- `measure_action_distribution_seeded`（种子扰动→跨种子波动）+ `action_dist` + `cross_seed_null`（同一策略跨 N 种子距离）。
+- `coevolving_curriculum`：K1 解饱和→食物减 30% 生成新环境 + K2 动作分布距离 > 跨种子零假设 95 分位 = 新策略。
+- `held_out_capability`：K3 冻结评测集上的能力。
+- 测试 4 条：`coevolution_env_drives_strategy_change` / `coevolution_curriculum_hardens_environment` / `coevolution_new_env_requires_new_strategy` / `held_out_capability_on_frozen_envs`。
 
-**诚实标注（未做）**：K1 的「解驱动生成新环境」闭环、K2 的「跨种子零假设」完整锚定、K3 的「held-out 冻结集」——这是完整双向协同演化的研究议程，非本轮最小可测版覆盖。
+**诚实标注**：这是「双向协同演化」（环境-解互相推），**不是**「开放式」（无限新挑战）——K3 的 held-out 集是冻结的评测基准，不是无限生成。**全仓 237 测试 0 失败**。
 
 ### （边界）【真实数据对接】不计入方向
 
