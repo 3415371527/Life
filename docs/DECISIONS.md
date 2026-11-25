@@ -710,3 +710,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（复刻车万女仆行为 第二批：农场/剪羊毛/挤奶/火把/远程弓/繁殖/灭火）**：her.js 加 `findNearbyEntity`（通用找实体）、`farmOnce`（收成熟作物）、`shearSheep`/`milkCow`（activateEntity 右键）、`placeTorch`（放火把）、`shootBow`（拉弓蓄力放箭）、`breedAnimals`（喂动物）、`extinguishFire`（挖火方块）；fight 加「有弓且远→先远程射」；控制台加 farm/shear/milk/torch/breed/fire 命令。车万女仆行为清单全部复刻完（攻击/砍树/挖矿/拾取/钓鱼/农场/剪羊毛/挤奶/火把/远程/繁殖/灭火/疾步/自动换工具/合成/放方块/造屋）。诚实：全部待实测。
 
 **续（实测：MC 世界重建 + 行为验证）**：重建 MC 世界（删 world + 换 seed 20261126），她出生在丛林/森林（有树/草/花）。实测行为：chop ✓ / collect ✓ / craft ✗ / place ✗→✓。修 place：把方块放「面前一格地面」而非「脚下」（脚下被自己挡住）。craft 仍有 bug：bot.craft 配方 API 抛异常（recipesFor 签名/配方对象待对着真实 mineflayer 版本调试）。
+
+**续（修 craft）**：查 mineflayer 4.39.0 的合成 API——`recipesFor(itemType, metadata, minResultCount, craftingTable)`。bug 是我把 `metadata` 传成了 4、`minResultCount` 传成 null。改成 `bot.recipesFor(planksId, null, 4, null)`（metadata=null, minResultCount=4）。「砍→采→合成→放」四步都修过，待 bot 回森林后验证。

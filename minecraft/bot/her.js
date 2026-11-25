@@ -931,7 +931,7 @@ async function craftPlanks() {
   if (planksId === undefined || logId === undefined) return false;
   const log = bot.inventory.items().find(i => i.type === logId);
   if (!log) { setActivity('craft', '没原木，先砍树'); return false; }
-  const recipe = bot.recipesFor(planksId, 4, null)[0];
+  const recipe = bot.recipesFor(planksId, null, 4, null)[0];
   if (!recipe) { setActivity('craft', '没配方'); return false; }
   setActivity('craft', '合成木板');
   try {
