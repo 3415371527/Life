@@ -700,3 +700,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（任务规划 第2/3刀：合成+放方块）**：her.js 加 `craftPlanks`（原木→木板 2x2 配方，bot.craft）+ `placePlanks`（脚下方块上放木板，bot.placeBlock）；控制通道/控制台加 `craft`/`place` 命令。现在「砍树→合成木板→放方块」三步原语齐了（chop→craft→place）。下一步=任务树（把三步串成一个「造木屋」目标）。
 
 **续（任务规划 第4刀：任务树）**：her.js 加简单 HTN 任务树——`TASKS.collectLogs(n)`/`craftPlanksN(n)`/`placeLine(n)`（组合原语）+ `GOAL_TREE.build_hut`（砍4树→合成16木板→放8木板）+ `runGoal(goalName)`（顺序执行、任一步失败即停）。控制台加 `build` 命令。三步原语串成一个「造小木屋」目标，任务分解（目标→步骤）落地。
+
+**续（任务规划 第5刀：3×3 地板蓝图）**：`placeLine`（一字排开）升级为 `placeFloor(w,d)`（按坐标铺 w×d 木板网格：走到每个 (x,z) → 放脚下方块上方）。`build_hut` 目标改为「砍4树→合成16木板→铺3×3地板(9块)」——「按坐标放方块」落地，凑齐 codex 杀线「造 3×3 结构」的简化版（是地板不是带墙的屋，诚实标注）。

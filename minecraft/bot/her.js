@@ -685,17 +685,23 @@ const TASKS = {
     }
     return true;
   },
-  // 放 N 个方块（一字排开：放一块 → 往前走一格 → 再放）。
-  async placeLine(n) {
-    for (let i = 0; i < n; i++) {
-      if (!(await placePlanks())) return false;
-      if (i < n - 1) {
-        // 往前走一格（面朝方向）。
-        const p = bot.entity.position;
-        const yaw = bot.entity.yaw * Math.PI / 180;
-        const nx = p.x - Math.sin(yaw);
-        const nz = p.z - Math.cos(yaw);
-        try { await bot.pathfinder.goto(new goals.GoalNear(nx, p.y, nz, 1)); } catch (e) {}
+  // 放 w×d 地板：从脚下起点铺一个 w×d 的木板网格（按坐标放，不是一字排开）。
+  async placeFloor(w, d) {
+    const planksId = mcData.itemsByName['oak_planks']?.id;
+    if (planksId === undefined) return false;
+    const item = bot.inventory.items().find(i => i.type === planksId);
+    if (!item) return false;
+    try { await bot.equip(item, 'hand'); } catch (e) {}
+    const p = bot.entity.position;
+    const sx = Math.floor(p.x), sy = Math.floor(p.y), sz = Math.floor(p.z);
+    for (let dx = 0; dx < w; dx++) {
+      for (let dz = 0; dz < d; dz++) {
+        const tx = sx + dx, tz = sz + dz;
+        try { await bot.pathfinder.goto(new goals.GoalNear(tx, sy, tz, 1)); } catch (e) {}
+        // 放地板：参考脚下方块，把木板放在它上面（= 脚所在那层）。
+        const refBlock = bot.blockAt(new Vec3(tx, sy - 1, tz), false);
+        if (!refBlock) continue;
+        try { await bot.placeBlock(refBlock, new Vec3(0, 1, 0)); } catch (e) {}
       }
     }
     return true;
@@ -705,11 +711,11 @@ const TASKS = {
 // 任务树：高层目标 → 步骤序列。
 const GOAL_TREE = {
   build_hut: {
-    label: '造小木屋',
+    label: '造 3×3 木地板',
     steps: [
       { name: '砍 4 棵树', fn: () => TASKS.collectLogs(4) },
       { name: '合成 16 块木板', fn: () => TASKS.craftPlanksN(16) },
-      { name: '放 8 块木板（一字排开）', fn: () => TASKS.placeLine(8) },
+      { name: '铺 3×3 地板（9 块木板）', fn: () => TASKS.placeFloor(3, 3) },
     ],
   },
 };
