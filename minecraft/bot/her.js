@@ -374,32 +374,36 @@ function startControlServer() {
           manualTarget = null;
           resp = { ok: true, msg: 'cleared manual target' };
         } else if (cmd.cmd === 'chop') {
-          // 任务原语：砍最近的树（工具使用第一刀）。
-          paused = false;
+          // 任务原语：砍最近的树（工具使用第一刀）。任务期间暂停主循环，避免 decide 干扰。
+          paused = true;
           manualTarget = null;
           chopNearestTree().then(ok => {
+            paused = false;
             try { socket.write(JSON.stringify({ ok, msg: ok ? '砍了树' : '没砍到' }) + '\n'); } catch (e) {}
           });
           return; // 异步任务，不立即写 resp
         } else if (cmd.cmd === 'craft') {
-          paused = false;
+          paused = true;
           manualTarget = null;
           craftPlanks().then(ok => {
+            paused = false;
             try { socket.write(JSON.stringify({ ok, msg: ok ? '合成了木板' : '没合成' }) + '\n'); } catch (e) {}
           });
           return;
         } else if (cmd.cmd === 'place') {
-          paused = false;
+          paused = true;
           manualTarget = null;
           placePlanks().then(ok => {
+            paused = false;
             try { socket.write(JSON.stringify({ ok, msg: ok ? '放了方块' : '没放' }) + '\n'); } catch (e) {}
           });
           return;
         } else if (cmd.cmd === 'build') {
-          // 任务树：造小木屋（砍树→合成→放方块，串起来）。
-          paused = false;
+          // 任务树：造小木屋。任务期间暂停主循环，避免 decide 干扰（实测暴露的 bug）。
+          paused = true;
           manualTarget = null;
           runGoal('build_hut').then(ok => {
+            paused = false;
             try { socket.write(JSON.stringify({ ok, msg: ok ? '小木屋完成' : '任务失败' }) + '\n'); } catch (e) {}
           });
           return;
