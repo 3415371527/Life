@@ -395,6 +395,14 @@ function startControlServer() {
             try { socket.write(JSON.stringify({ ok, msg: ok ? '放了方块' : '没放' }) + '\n'); } catch (e) {}
           });
           return;
+        } else if (cmd.cmd === 'build') {
+          // 任务树：造小木屋（砍树→合成→放方块，串起来）。
+          paused = false;
+          manualTarget = null;
+          runGoal('build_hut').then(ok => {
+            try { socket.write(JSON.stringify({ ok, msg: ok ? '小木屋完成' : '任务失败' }) + '\n'); } catch (e) {}
+          });
+          return;
         } else {
           resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
         }
@@ -649,6 +657,78 @@ async function placePlanks() {
   } catch (e) {
     return false;
   }
+}
+
+// ================= 任务树（简单 HTN：目标 → 顺序子任务 → 执行） =================
+
+function countItem(itemId) {
+  return bot.inventory.items().filter(i => i.type === itemId).reduce((s, i) => s + i.count, 0);
+}
+
+// 组合任务（由原语拼成）。
+const TASKS = {
+  // 收集 N 个原木（砍树直到背包够）。
+  async collectLogs(n) {
+    const logId = mcData.itemsByName['oak_log']?.id;
+    if (logId === undefined) return false;
+    while (countItem(logId) < n) {
+      if (!(await chopNearestTree())) return false;
+    }
+    return true;
+  },
+  // 合成 N 个木板。
+  async craftPlanksN(n) {
+    const planksId = mcData.itemsByName['oak_planks']?.id;
+    if (planksId === undefined) return false;
+    while (countItem(planksId) < n) {
+      if (!(await craftPlanks())) return false;
+    }
+    return true;
+  },
+  // 放 N 个方块（一字排开：放一块 → 往前走一格 → 再放）。
+  async placeLine(n) {
+    for (let i = 0; i < n; i++) {
+      if (!(await placePlanks())) return false;
+      if (i < n - 1) {
+        // 往前走一格（面朝方向）。
+        const p = bot.entity.position;
+        const yaw = bot.entity.yaw * Math.PI / 180;
+        const nx = p.x - Math.sin(yaw);
+        const nz = p.z - Math.cos(yaw);
+        try { await bot.pathfinder.goto(new goals.GoalNear(nx, p.y, nz, 1)); } catch (e) {}
+      }
+    }
+    return true;
+  },
+};
+
+// 任务树：高层目标 → 步骤序列。
+const GOAL_TREE = {
+  build_hut: {
+    label: '造小木屋',
+    steps: [
+      { name: '砍 4 棵树', fn: () => TASKS.collectLogs(4) },
+      { name: '合成 16 块木板', fn: () => TASKS.craftPlanksN(16) },
+      { name: '放 8 块木板（一字排开）', fn: () => TASKS.placeLine(8) },
+    ],
+  },
+};
+
+// 执行一个高层目标：按步骤顺序跑，任何一步失败即停。
+async function runGoal(goalName) {
+  const tree = GOAL_TREE[goalName];
+  if (!tree) return false;
+  setActivity('task', '任务：' + tree.label);
+  for (const step of tree.steps) {
+    setActivity('task', step.name);
+    if (!(await step.fn())) {
+      setActivity('task', '失败于：' + step.name);
+      return false;
+    }
+  }
+  setActivity('task', tree.label + ' 完成');
+  logEvent('task', tree.label + ' 完成');
+  return true;
 }
 
 function wander(radius) {

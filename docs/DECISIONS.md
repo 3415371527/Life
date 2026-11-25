@@ -698,3 +698,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（任务规划+工具使用 第一刀：砍树）**：her.js 加 `findNearestLog`（结构化感知查原木方块，非像素）+ `chopNearestTree`（找→走→挖=工具使用最小原语）+ 控制通道/控制台加 `chop` 命令。CV 认图判定：技术能装但「大炮打蚊子」（预训练模型不认 MC、结构化感知已给语义视觉），不现在做。这是「任务规划」的第一个行为原语，下一步=合成(craft)+放方块(placeBlock)+任务树(目标→步骤)。
 
 **续（任务规划 第2/3刀：合成+放方块）**：her.js 加 `craftPlanks`（原木→木板 2x2 配方，bot.craft）+ `placePlanks`（脚下方块上放木板，bot.placeBlock）；控制通道/控制台加 `craft`/`place` 命令。现在「砍树→合成木板→放方块」三步原语齐了（chop→craft→place）。下一步=任务树（把三步串成一个「造木屋」目标）。
+
+**续（任务规划 第4刀：任务树）**：her.js 加简单 HTN 任务树——`TASKS.collectLogs(n)`/`craftPlanksN(n)`/`placeLine(n)`（组合原语）+ `GOAL_TREE.build_hut`（砍4树→合成16木板→放8木板）+ `runGoal(goalName)`（顺序执行、任一步失败即停）。控制台加 `build` 命令。三步原语串成一个「造小木屋」目标，任务分解（目标→步骤）落地。
