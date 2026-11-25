@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
+use life::associative::Orientation;
 use life::minecraft_mind::{decide, Observation};
 use life::pipeline::SharedBrain;
 
@@ -177,6 +178,9 @@ pub struct Sim {
     /// mind_server 连接失败标记：一旦失败就不再每步重试 TCP（避免慢连接拖慢 10Hz loop），
     /// 直接降级本地。
     brain_link_failed: bool,
+    /// 识别块产出（life 的 associative.orient）：学到的「这个刺激是好是坏 → 趋近/回避/中性」。
+    /// 完整版 C 的关键——不只是算出来，还拿去调制移动（Avoid→逃离）。
+    pub orient: Orientation,
     pub feels_warmth: f64,    // 感受到的暖 0..1
     pub feels_comfort: f64,   // 舒适度 0..1
     pub memory: Vec<(f64, f64)>, // 记住的物件位置
@@ -223,6 +227,7 @@ impl Sim {
             touching_id: 0,
             brain: SharedBrain::new(),
             brain_link_failed: false,
+            orient: Orientation::Neutral,
             feels_warmth: 0.5,
             feels_comfort: 0.6,
             memory: Vec::new(),
@@ -373,6 +378,7 @@ impl Sim {
             touching_id: v.get("touching_id").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
             brain: SharedBrain::new(), // 重启重置（全新共享脑，隔离杀线）
             brain_link_failed: false,
+            orient: Orientation::Neutral,
             feels_warmth: f("feels_warmth", 0.5),
             feels_comfort: f("feels_comfort", 0.6),
             memory,
@@ -439,22 +445,27 @@ impl Sim {
         decide(&obs).valence
     }
 
-    /// 方向 2「最高上限」：把 outcome 喂给**共享脑**（mind_server TCP，127.0.0.1:17322），
-    /// 同一实例被 2D 和 Minecraft 两个身体共同喂；mind_server 不可达时降级本地 `self.brain`。
+    /// 方向 2「最高上限」+ C 完整版：把 outcome 喂给**共享脑**（mind_server TCP）并**总是喂本地缓存**，
+    /// 这样 `read_orient` 每步都能读到最新学习（本地缓存），mind_server 可达时再同步共享实例。
     fn feed_brain(&mut self, stimulus_id: u32, outcome: f64) {
         use std::io::Write;
-        // 一旦连接失败过，就不再每步重试（避免慢连接拖慢 10Hz loop），直接降级本地。
+        // 1. 总是喂本地（缓存，供 read_orient 读；与 mind_server 共享时本地也保留一份最新）。
+        self.brain.learn(stimulus_id, outcome);
+        // 2. 尝试同步共享脑（mind_server）；失败过一次就不再重试（避免慢连接拖慢 10Hz loop）。
         if !self.brain_link_failed {
             let payload = format!("{{\"stimulus_id\":{stimulus_id},\"outcome\":{outcome}}}\n");
-            if let Ok(mut stream) = std::net::TcpStream::connect("127.0.0.1:17322") {
-                if stream.write_all(payload.as_bytes()).is_ok() {
-                    return; // 共享脑已喂（mind_server 学，返回 default_response 被忽略）
-                }
+            let ok = std::net::TcpStream::connect("127.0.0.1:17322")
+                .and_then(|mut s| s.write_all(payload.as_bytes()))
+                .is_ok();
+            if !ok {
+                self.brain_link_failed = true;
             }
-            self.brain_link_failed = true; // 连接失败，标记后走本地
         }
-        // 降级本地（mind_server 不可达，隔离/离线跑）。
-        self.brain.learn(stimulus_id, outcome);
+    }
+
+    /// 读共享脑（本地缓存）的 orient：识别块产出（这个刺激学成了好/坏 → 趋近/回避/中性）。
+    fn read_orient(&self, stimulus_id: u32) -> Orientation {
+        self.brain.orient(stimulus_id)
     }
 
     pub fn step(&mut self) {
@@ -479,6 +490,10 @@ impl Sim {
         self.touching = touching.map(|k| k.name()).unwrap_or("").to_string();
         self.touching_id = touching.map(|k| k.stimulus_id()).unwrap_or(0);
 
+        // —— 识别块（C 完整版）：读共享脑的 orient，学到的危险刺激 → 回避。——
+        self.orient = self.read_orient(self.touching_id);
+        let touching_pos = touch.map(|o| (o.x, o.y));
+
         // —— 感受（温度→情绪）——
         if let Some(o) = touch {
             self.feels_warmth = (self.feels_warmth + 0.3 * ((o.temp + 1.0) / 2.0 - self.feels_warmth)).clamp(0.0, 1.0);
@@ -499,8 +514,11 @@ impl Sim {
         let near_warm = self.objects.iter().any(|o| matches!(o.kind, ObjKind::Light | ObjKind::Tree) && self.dist_to(o) < 0.15);
         self.cold = if near_warm { (self.cold - COLD_RATE * 2.0).max(0.0) } else { (self.cold + COLD_RATE).min(1.0) };
 
-        // —— 决策：选目标（需求驱动）——
-        let target: Option<(f64, f64)> = if self.hunger > 0.4 {
+        // —— 决策：选目标（需求驱动），但识别到的危险（Avoid）覆盖成逃离。——
+        let target: Option<(f64, f64)> = if self.orient == Orientation::Avoid && self.touching_id != 0 {
+            // 逃离危险刺激：往触碰物的反方向跑。
+            touching_pos.map(|(tx, ty)| (self.x - (tx - self.x), self.y - (ty - self.y)))
+        } else if self.hunger > 0.4 {
             self.nearest_of(ObjKind::Food).map(|(i, _)| (self.objects[i].x, self.objects[i].y))
         } else if self.thirst > 0.5 {
             self.nearest_of(ObjKind::Water).map(|(i, _)| (self.objects[i].x, self.objects[i].y))
@@ -648,6 +666,12 @@ impl Sim {
             // 感官
             "seen": self.seen,
             "touching": self.touching,
+            "touching_id": self.touching_id,
+            "orient": match self.orient {
+                Orientation::Avoid => "avoid",
+                Orientation::Neutral => "neutral",
+                Orientation::Approach => "approach",
+            },
             "warmth": (self.feels_warmth * 1000.0).round() / 1000.0,
             "comfort": (self.feels_comfort * 1000.0).round() / 1000.0,
             // 情绪
