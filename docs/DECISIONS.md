@@ -678,3 +678,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 - **Minecraft 帧率**：viewer 加 `viewDistance:'short'`（渲染更少区块→更高 FPS）。
 
 **续（方向 7 完整版）**：`evolve.rs` 加双向协同演化（诚实降级自「开放式」）——`measure_action_distribution_seeded`（种子扰动初始能量→跨种子波动）、`action_dist`、`cross_seed_null`（同一策略跨 N 种子距离）、`coevolving_curriculum`（K1 饱和→食物减 30% 生成新环境 + K2 动作分布距离>跨种子零假设 95 分位）、`held_out_capability`（K3 冻结评测集）。测试 3 条：`coevolution_curriculum_hardens_environment`（食物递减）、`coevolution_new_env_requires_new_strategy`（新策略非换种子）、`held_out_capability_on_frozen_envs`。**全仓 237 测试 0 失败**。
+
+**续（MC 解耦：去网页 viewer + 本地程序控制）**：移除 prismarine-viewer（网页 WebGL viewer 是渲染崩/掉帧/链接断的根源）；her.js 加本地控制通道 `127.0.0.1:3008`（`get`/`goto x z`/`stop`/`resume`/`clear`，含 `paused` 暂停 + `manualTarget` 手动目标，主循环/游荡都接入）。新增原生 Rust 控制台 `src/bin/mc_console.rs`（REPL：get/goto/stop/resume/clear）。MC 身体 = headless 进程 + 本地程序控制，观测站只管 2D 身体/记忆/对话——「一个脑(mind_server) × 两个身体 + 各自本地控制」。

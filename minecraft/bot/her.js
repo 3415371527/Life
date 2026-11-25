@@ -95,14 +95,8 @@ bot.once('spawn', () => {
   bot.pathfinder.setMovements(defaultMove);
   console.log('[AYANE] 已出生。世界：', bot.game.dimension, '位置：', bot.entity.position);
 
-  // 第一人称 3D 画面（观测站页面 iframe 它）
-  try {
-    const { mineflayer: mineflayerViewer } = require('prismarine-viewer');
-    mineflayerViewer(bot, { port: VIEWER_PORT, firstPerson: true, viewDistance: 4 });
-    console.log('[AYANE] 第一人称画面已开：http://127.0.0.1:' + VIEWER_PORT + '/');
-  } catch (e) {
-    console.log('[AYANE] 3D 画面启动失败（降级：只有状态面板）：', e.message);
-  }
+  // 本地控制通道（解耦：不用网页 viewer，改用本地程序接入控制）。
+  startControlServer();
 });
 
 bot.on('error', (e) => {
@@ -302,6 +296,75 @@ function wellbeingNow() {
   return (food + health + need) / 3; // 0..1，越高越好
 }
 
+// —— 本地控制通道（解耦：不用网页 viewer，本地程序接入控制）——
+const CONTROL_PORT = 3008;
+let paused = false;         // 暂停：主循环跳过决策，身体停下
+let manualTarget = null;    // 手动目标 {x, z}：覆盖游荡，指挥她去哪
+
+function stateJson() {
+  const p = bot.entity ? bot.entity.position : null;
+  return {
+    alive: !!bot.entity,
+    pos: p ? { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) } : null,
+    health: Math.round(bot.health || 0),
+    food: Math.round(bot.food || 0),
+    thirst: +(Needs.thirst || 0).toFixed(2),
+    cold: +(Needs.cold || 0).toFixed(2),
+    valence: +(Needs.valence || 0).toFixed(2),
+    arousal: +(Needs.arousal || 0).toFixed(2),
+    fear: +(Needs.fear || 0).toFixed(2),
+    activity: Needs.activityKind || 'idle',
+    paused,
+    manual: manualTarget,
+  };
+}
+
+function startControlServer() {
+  const net = require('net');
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8');
+    let buf = '';
+    socket.on('data', (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        let cmd = null;
+        try { cmd = JSON.parse(line); } catch (e) { cmd = null; }
+        let resp;
+        if (!cmd) {
+          resp = { ok: false, msg: 'bad json' };
+        } else if (cmd.cmd === 'get') {
+          resp = stateJson();
+        } else if (cmd.cmd === 'goto' && typeof cmd.x === 'number' && typeof cmd.z === 'number') {
+          manualTarget = { x: cmd.x, z: cmd.z };
+          paused = false;
+          resp = { ok: true, msg: 'goto ' + cmd.x + ',' + cmd.z };
+        } else if (cmd.cmd === 'stop') {
+          paused = true;
+          bot.pathfinder.setGoal(null);
+          resp = { ok: true, msg: 'paused' };
+        } else if (cmd.cmd === 'resume') {
+          paused = false;
+          manualTarget = null;
+          resp = { ok: true, msg: 'resumed' };
+        } else if (cmd.cmd === 'clear') {
+          manualTarget = null;
+          resp = { ok: true, msg: 'cleared manual target' };
+        } else {
+          resp = { ok: false, msg: 'unknown cmd: ' + (cmd.cmd || '') };
+        }
+        socket.write(JSON.stringify(resp) + '\n');
+      }
+    });
+    socket.on('error', () => {});
+  });
+  server.listen(CONTROL_PORT, '127.0.0.1', () => {
+    console.log('[AYANE] 本地控制通道已开：127.0.0.1:' + CONTROL_PORT);
+  });
+}
+
 function mindRequest(obs) {
   return new Promise((resolve) => {
     const net = require('net');
@@ -445,8 +508,15 @@ function findNearbyWater(maxDist) {
 
 function wander(radius) {
   const p = bot.entity.position;
-  const x = p.x + (Math.random() * 2 - 1) * radius;
-  const z = p.z + (Math.random() * 2 - 1) * radius;
+  let x, z;
+  if (manualTarget) {
+    // 手动目标：本地控制台 goto 指挥她去哪。
+    x = manualTarget.x;
+    z = manualTarget.z;
+  } else {
+    x = p.x + (Math.random() * 2 - 1) * radius;
+    z = p.z + (Math.random() * 2 - 1) * radius;
+  }
   try {
     // GoalNearXZ 只约束 XZ、Y 交给寻路——随机目标不再因 Y 不可达而原地打转。
     bot.pathfinder.setGoal(new goals.GoalNearXZ(x, z, 2));
@@ -458,6 +528,9 @@ async function mainLoop() {
   while (true) {
     await sleep(1000);
     if (!bot.entity || !mcData) continue;
+
+    // 暂停：本地控制台 stop 后，身体停下、不决策（但需求仍在涨）。
+    if (paused) continue;
 
     Needs.tick();
     Needs.survivedTicks += 1;
