@@ -1,0 +1,26 @@
+{
+  "_comment": "识别文件 = vanilla tag（复刻车万女仆 TagKey<Block/Item/EntityType>）。每个 tag 归一类语义：names=精确名（短名，minecraft: 隐含），suffixes=命名规范正则化的后缀模式。匹配时精确名保留全名、suffix 去 namespace 后匹配。",
+
+  "mob_hostile": {
+    "names": ["zombie", "skeleton", "spider", "creeper", "witch", "zombified_piglin", "drowned", "husk", "stray", "slime", "phantom", "enderman", "cave_spider"]
+  },
+  "mob_passive": {
+    "names": ["pig", "cow", "sheep", "chicken", "rabbit", "cod", "salmon", "tropical_fish", "mooshroom", "horse", "donkey", "mule", "turtle", "panda", "fox", "bee", "goat", "axolotl", "frog"]
+  },
+  "mob_shearable": { "names": ["sheep"] },
+  "mob_milkable": { "names": ["cow", "mooshroom"] },
+  "mob_breed_wheat": { "names": ["cow", "sheep", "mooshroom"] },
+  "mob_breed_carrot": { "names": ["pig"] },
+  "mob_breed_seeds": { "names": ["chicken"] },
+
+  "block_log": { "suffixes": ["_log", "_wood", "_stem", "_hyphae"] },
+  "block_crop": { "names": ["wheat", "carrots", "potatoes", "beetroots"] },
+  "block_water": { "names": ["water"] },
+  "block_lava": { "names": ["lava"] },
+  "block_fire": { "names": ["fire"] },
+  "block_ore": { "names": ["ancient_debris"], "suffixes": ["_ore"] },
+  "block_stone": { "names": ["stone", "cobblestone", "deepslate", "cobbled_deepslate"] },
+
+  "tool_axe": { "suffixes": ["_axe"] },
+  "tool_pickaxe": { "suffixes": ["_pickaxe"] }
+}

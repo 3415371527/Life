@@ -1,0 +1,16 @@
+{
+  "_comment": "兼容文件 = optional tag（复刻车万女仆 addOptional/addOptionalTag）：按 namespace:path 引用别的模组内容，无硬依赖。当前 vanilla 服务器，本文件里的条目只是格式示例、不会被 vanilla 世界命中；接入模组时把真实条目加进对应 tag 即可。精确名保留全名（namespace:path），suffix 规则去 namespace 后匹配。",
+
+  "mob_hostile": {
+    "names": ["iceandfire:fire_dragon", "iceandfire:ice_dragon"]
+  },
+  "block_log": {
+    "names": ["biomesoplenty:fir_log", "biomesoplenty:redwood_log"]
+  },
+  "block_crop": {
+    "names": ["pamhc2crops:tomato_crop"]
+  },
+  "block_ore": {
+    "names": ["create:zinc_ore", "mekanism:osmium_ore"]
+  }
+}

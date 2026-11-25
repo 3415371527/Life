@@ -11,8 +11,10 @@ const mineflayer = require('mineflayer');
 const { pathfinder, Movements, goals } = require('mineflayer-pathfinder');
 const Vec3 = require('vec3');
 
-const PASSIVE_MOBS = new Set(['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'cod', 'salmon', 'tropical_fish', 'mooshroom', 'horse', 'donkey', 'mule', 'turtle', 'panda', 'fox', 'bee', 'goat', 'axolotl', 'frog']);
-const HOSTILE_MOBS = new Set(['zombie', 'skeleton', 'spider', 'creeper', 'witch', 'zombified_piglin', 'drowned', 'husk', 'stray', 'slime', 'phantom', 'enderman', 'cave_spider']);
+// 内容识别层（复刻车万女仆 tag 机制）：vanilla 识别文件 + 模组兼容文件 → 统一 tag 匹配器。
+// 替换散装硬编码（PASSIVE_MOBS/HOSTILE_MOBS/_log/_ore 后缀），模组内容靠 compat.json 扩 tag。
+const recognition = require('./recognition');
+const matchesTag = recognition.makeMatcher(recognition.load());
 
 const HOST = '127.0.0.1';
 const PORT = 25565;
@@ -143,7 +145,7 @@ function isWater(pos) {
   if (!mcData) return false;
   try {
     const b = bot.blockAt(pos);
-    return b && b.name === 'water';
+    return b && matchesTag('block_water', b.name);
   } catch (e) { return false; }
 }
 
@@ -151,7 +153,7 @@ function isLava(pos) {
   if (!mcData) return false;
   try {
     const b = bot.blockAt(pos);
-    return b && b.name === 'lava';
+    return b && matchesTag('block_lava', b.name);
   } catch (e) { return false; }
 }
 
@@ -162,7 +164,7 @@ function nearestHostile(maxDist) {
   for (const id in bot.entities) {
     const e = bot.entities[id];
     if (!e || e === bot.entity) continue;
-    if (e.type !== 'mob' || !HOSTILE_MOBS.has(e.name)) continue;
+    if (e.type !== 'mob' || !matchesTag('mob_hostile', e.name)) continue;
     const d = e.position.distanceTo(bot.entity.position);
     if (d > maxDist) continue;
     const attacking = d < 3; // 离得近=正在攻击她
@@ -228,7 +230,7 @@ function nearbyAnimals(maxDist) {
   for (const id in bot.entities) {
     const e = bot.entities[id];
     if (!e || e === bot.entity) continue;
-    if (e.type === 'mob' && PASSIVE_MOBS.has(e.name)) {
+    if (e.type === 'mob' && matchesTag('mob_passive', e.name)) {
       const d = e.position.distanceTo(bot.entity.position);
       if (d < maxDist) out.push({ entity: e, dist: d });
     }
@@ -474,7 +476,7 @@ function startControlServer() {
           // 挖矿：挖最近的矿石/石头（自动换镐）。
           paused = true;
           manualTarget = null;
-          mineBlock(['_ore', 'stone', 'cobblestone'], 20).then(ok => {
+          mineBlock(['block_ore', 'block_stone'], 20).then(ok => {
             paused = false;
             try { socket.write(JSON.stringify({ ok, msg: ok ? '挖了方块' : '没挖到' }) + '\n'); } catch (e) {}
           });
@@ -588,8 +590,8 @@ async function decide() {
     has_drops: hasNearbyDrops(),
     has_log: findNearestLog() !== null,
     has_crop: hasNearbyCrop(),
-    has_sheep: !!findNearbyEntity(['sheep'], 16),
-    has_cow: !!findNearbyEntity(['cow', 'mooshroom'], 16),
+    has_sheep: !!findNearbyEntity('mob_shearable', 16),
+    has_cow: !!findNearbyEntity('mob_milkable', 16),
     food_names: edibleNames, // 供 Rust 常识选最好吃的
     risk_aversion: 1.0, // 性格，后续从 alaya/aesthetics 继承演化
     stimulus_id: currentStimulusId(threat, !!findEdible()), // 识别块：眼前是什么 → 身份键
@@ -755,11 +757,10 @@ function hasNearbyDrops(maxDist) {
 function hasNearbyCrop() {
   if (!mcData) return false;
   const p = bot.entity.position;
-  const crops = ['wheat', 'carrots', 'potatoes'];
   for (let dx = -14; dx <= 14; dx++) {
     for (let dz = -14; dz <= 14; dz++) {
       const b = bot.blockAt(new Vec3(Math.floor(p.x) + dx, Math.floor(p.y), Math.floor(p.z) + dz), false);
-      if (b && crops.some(c => b.name === c)) return true;
+      if (b && matchesTag('block_crop', b.name)) return true;
     }
   }
   return false;
@@ -768,20 +769,21 @@ function hasNearbyCrop() {
 // 任务原语：找最近的树（原木方块）→ 走过去 → 挖（工具使用第一刀：砍树）。
 // 返回 {x,y,z} 或 null。用结构化感知（blockAt 查方块名），不是像素。
 function findNearestLog() {
-  return findNearestBlock(['_log'], 20);
+  return findNearestBlock('block_log', 20);
 }
 
-// 通用找方块：找名字以任意后缀结尾的最近方块（砍树/挖矿共用）。
-function findNearestBlock(suffixes, R) {
+// 通用找方块：按识别 tag 找最近的方块（tag 可为单个 tag 名或 tag 名数组，砍树/挖矿共用）。
+function findNearestBlock(tag, R) {
   if (!mcData) return null;
   const p = bot.entity.position;
+  const tags = Array.isArray(tag) ? tag : [tag];
   let best = null;
   for (let dx = -R; dx <= R; dx++) {
     for (let dz = -R; dz <= R; dz++) {
       for (let dy = -1; dy <= 4; dy++) {
         const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy, z = Math.floor(p.z) + dz;
         const b = bot.blockAt(new Vec3(x, y, z), false);
-        if (b && b.name && suffixes.some(s => b.name.endsWith(s))) {
+        if (b && b.name && tags.some(t => matchesTag(t, b.name))) {
           const d = Math.hypot(dx, dz);
           if (!best || d < best.d) best = { x, y, z, d };
         }
@@ -794,18 +796,18 @@ function findNearestBlock(suffixes, R) {
 // 按方块类型自动切换主手工具（Maid Survival 的核心能力）：原木→斧，矿石/石头→镐。
 function equipToolFor(blockName) {
   if (!blockName) return null;
-  let suffix = null;
-  if (blockName.endsWith('_log')) suffix = '_axe';
-  else if (blockName.includes('ore') || blockName === 'stone' || blockName === 'cobblestone') suffix = '_pickaxe';
-  if (!suffix) return null;
-  const tool = bot.inventory.items().find(i => i.name && i.name.endsWith(suffix));
+  let toolTag = null;
+  if (matchesTag('block_log', blockName)) toolTag = 'tool_axe';
+  else if (matchesTag('block_ore', blockName) || matchesTag('block_stone', blockName)) toolTag = 'tool_pickaxe';
+  if (!toolTag) return null;
+  const tool = bot.inventory.items().find(i => i.name && matchesTag(toolTag, i.name));
   if (tool) { try { bot.equip(tool, 'hand'); } catch (e) {} }
   return tool;
 }
 
 // 挖矿/挖方块：找到指定类型的方块→走→换工具→挖。
-async function mineBlock(suffixes, R) {
-  const target = findNearestBlock(suffixes, R || 20);
+async function mineBlock(tag, R) {
+  const target = findNearestBlock(tag, R || 20);
   if (!target) return false;
   setActivity('mine', '挖方块');
   try {
@@ -857,15 +859,14 @@ async function fishOnce() {
   }
 }
 
-// 通用找实体：找名字匹配的最近实体（剪羊毛/挤奶/繁殖共用）。
-function findNearbyEntity(names, maxDist) {
+// 通用找实体：按识别 tag 找最近的实体（剪羊毛/挤奶/繁殖共用）。
+function findNearbyEntity(tag, maxDist) {
   const p = bot.entity.position;
   let best = null;
   for (const id in bot.entities) {
     const e = bot.entities[id];
     if (!e || e === bot.entity) continue;
-    const n = (e.name || '').toLowerCase();
-    if (names.some(s => n.includes(s))) {
+    if (matchesTag(tag, e.name)) {
       const d = e.position.distanceTo(p);
       if (d <= maxDist && (!best || d < best.d)) best = { e, d };
     }
@@ -878,11 +879,10 @@ async function farmOnce() {
   if (!mcData) return false;
   setActivity('farm', '农场收获');
   const p = bot.entity.position;
-  const crops = ['wheat', 'carrots', 'potatoes'];
   for (let dx = -14; dx <= 14; dx++) {
     for (let dz = -14; dz <= 14; dz++) {
       const b = bot.blockAt(new Vec3(Math.floor(p.x) + dx, Math.floor(p.y), Math.floor(p.z) + dz), false);
-      if (b && crops.some(c => b.name === c)) {
+      if (b && matchesTag('block_crop', b.name)) {
         try {
           await bot.pathfinder.goto(new goals.GoalNear(b.position.x, b.position.y, b.position.z, 2));
           await bot.dig(b);
@@ -898,7 +898,7 @@ async function farmOnce() {
 
 // 剪羊毛：找羊→走过去→拿剪刀→右键剪。
 async function shearSheep() {
-  const sheep = findNearbyEntity(['sheep'], 16);
+  const sheep = findNearbyEntity('mob_shearable', 16);
   if (!sheep) { setActivity('shear', '附近没羊'); return false; }
   setActivity('shear', '剪羊毛');
   try {
@@ -913,7 +913,7 @@ async function shearSheep() {
 
 // 挤奶：找牛→走过去→拿桶→右键挤。
 async function milkCow() {
-  const cow = findNearbyEntity(['cow', 'mooshroom'], 16);
+  const cow = findNearbyEntity('mob_milkable', 16);
   if (!cow) { setActivity('milk', '附近没牛'); return false; }
   setActivity('milk', '挤奶');
   try {
@@ -961,12 +961,12 @@ async function shootBow(mob) {
 // 繁殖（简化）：找附近动物→拿对应食物→喂（真繁殖需两只，这里只做「喂」）。
 async function breedAnimals() {
   const foodMap = [
-    { animals: ['cow', 'sheep', 'mooshroom'], food: 'wheat' },
-    { animals: ['pig'], food: 'carrot' },
-    { animals: ['chicken'], food: 'wheat_seeds' },
+    { tag: 'mob_breed_wheat', food: 'wheat' },
+    { tag: 'mob_breed_carrot', food: 'carrot' },
+    { tag: 'mob_breed_seeds', food: 'wheat_seeds' },
   ];
   for (const m of foodMap) {
-    const animal = findNearbyEntity(m.animals, 16);
+    const animal = findNearbyEntity(m.tag, 16);
     if (!animal) continue;
     const food = bot.inventory.items().find(i => i.name === m.food);
     if (!food) continue;
@@ -985,7 +985,7 @@ async function breedAnimals() {
 
 // 灭火：找火方块→走→挖掉。
 async function extinguishFire() {
-  const fire = findNearestBlock(['fire'], 16);
+  const fire = findNearestBlock('block_fire', 16);
   if (!fire) { setActivity('fire', '附近没火'); return false; }
   setActivity('fire', '灭火');
   try {
