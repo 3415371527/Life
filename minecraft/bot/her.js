@@ -1156,29 +1156,64 @@ function wander(radius) {
   } catch (e) {}
 }
 
-// 自动模式：优先级仲裁（车万女仆 Brain API 复刻，越靠前越优先）。
-// 每 tick 从高到低检查，第一个满足的触发。
+// 自动模式：效用决策（argmax）——不是固定优先级顺序，而是给每个动作算「效用分」，
+// 选效用最高的。这是「决策」（算价值选最大），不是「反射」（固定顺序）。
 let autoMode = false;
-async function autoDecide() {
-  // 1. 战斗：有威胁 → 打/逃（最高优先）。
-  const threat = nearestHostile(24);
-  if (threat) {
-    if (bot.health > 10) await fight(threat);
-    else await flee(threat);
-    return;
+
+// 是否夜晚（日程调度的基础：夜=守夜/休息，昼=工作）。
+function isNight() {
+  return bot.time && (bot.time.timeOfDay > 13000 && bot.time.timeOfDay < 23000);
+}
+
+// 战斗索敌优先级（复刻 TLM Combat Plus）：正在攻击她的 > 最近的。
+function nearestHostileSmart(maxDist) {
+  let best = null;
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e || e === bot.entity) continue;
+    if (!HOSTILE_MOBS.has(e.name)) continue;
+    const d = e.position.distanceTo(bot.entity.position);
+    if (d > maxDist) continue;
+    const attacking = d < 3; // 离得近=正在攻击她
+    const score = (attacking ? 1000 : 0) - d; // 攻击者 > 最近的
+    if (!best || score > best.score) best = { entity: e, dist: d, score };
   }
-  // 2. 生存：饿 → 吃/猎；渴 → 喝水。
+  return best ? best.entity : null;
+}
+
+// 效用分：每个动作的「现在值不值得做」= 需求紧迫度 + 环境机会。
+function actionUtilities() {
+  const threat = nearestHostileSmart(24);
+  const hungry = bot.food < 6 ? (6 - bot.food) / 6 : 0;
+  const thirsty = Needs.thirst > 0.5 ? (Needs.thirst - 0.5) / 0.5 : 0;
+  const cold = Needs.cold > 0.5 ? (Needs.cold - 0.5) / 0.5 : 0;
+  const survival = Math.max(hungry, thirsty, cold);
+  const hasLog = findNearestLog() !== null;
+  const night = isNight();
+  return [
+    { name: 'fight', score: threat ? 1.0 : 0, act: async () => { if (bot.health > 10) await fight(threat); else await flee(threat); } },
+    { name: 'survival', score: survival * 0.95, act: async () => { await autoSurvive(); } },
+    { name: 'collect', score: 0.5, act: async () => { await collectDrops(); } },
+    { name: 'resource', score: hasLog && !night ? 0.4 : 0, act: async () => { await chopNearestTree(); } },
+    { name: 'farm', score: !night ? 0.3 : 0, act: async () => { await farmOnce(); } },
+    { name: 'shear', score: !night ? 0.25 : 0, act: async () => { await shearSheep(); } },
+    { name: 'milk', score: !night ? 0.25 : 0, act: async () => { await milkCow(); } },
+    { name: 'rest', score: night ? 0.35 : 0.05, act: async () => { setActivity('rest', '守夜'); } },
+    { name: 'explore', score: night ? 0.02 : 0.1, act: async () => { await wander(16); } },
+  ];
+}
+
+// 生存动作（饿/渴/冷 里最急的那个）。
+async function autoSurvive() {
   if (bot.food < 6) {
     const f = findEdible();
-    if (f) { await eat(f); rememberGoodSpot(); }
-    else {
-      const animals = nearbyAnimals(48);
-      if (animals.length) { await hunt(animals[0]); rememberGoodSpot(); }
-      else await collectDrops();
-    }
+    if (f) { await eat(f); rememberGoodSpot(); return; }
+    const animals = nearbyAnimals(48);
+    if (animals.length) { await hunt(animals[0]); rememberGoodSpot(); return; }
+    await collectDrops();
     return;
   }
-  if (Needs.thirst > 0.7) {
+  if (Needs.thirst > 0.5) {
     const water = findNearbyWater(12);
     if (water) {
       setActivity('drink', '渴了喝水');
@@ -1186,18 +1221,14 @@ async function autoDecide() {
       Needs.thirst = Math.max(0, Needs.thirst - 0.5);
       Needs.drinkCount++;
     } else await wander(20);
-    return;
   }
-  // 3. 拾取掉落物。
-  if (await collectDrops()) return;
-  // 4. 资源采集：附近有树 → 砍。
-  if (findNearestLog()) { await chopNearestTree(); return; }
-  // 5. 农牧：作物/羊/牛。
-  if (await farmOnce()) return;
-  if (await shearSheep()) return;
-  if (await milkCow()) return;
-  // 6. 探索。
-  await wander(16);
+}
+
+async function autoDecide() {
+  const actions = actionUtilities();
+  // 选效用最高的动作。
+  const best = actions.reduce((a, b) => a.score > b.score ? a : b);
+  await best.act();
 }
 
 // ---------------- 主循环：需求推进 + 决策 + 情绪 + 落盘 ----------------
