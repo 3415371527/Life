@@ -654,3 +654,5 @@ codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必�
 **续（清理备份 + 数值耦合统一）**：清理 `.gitignore`（`target/` 嵌套 + `node_modules/` + Minecraft 运行时 jar/world/npm-cache/node 二进制，避免把 89MB node.exe/45MB server.jar 提交）；首次提交 `7d49466`。**数值统一**：`soma.rs` 加 `normalize_valence(v)=v/HOMEOSTATIC_SETPOINT` + `denormalize_valence(v)=v*HOMEOSTATIC_SETPOINT`（唯一权威），替换散落魔法数 `100.0`——alaya 熏习、coupling SNN 电流、generative 模型输入、pipeline feed/observe、minecraft_mind 反归一化全部引用。**全仓 232 测试 0 失败 + observatory 编译通过**。
 
 **续（C 方案完整版·识别→动作闭环）**：observatory `Sim` 加 `orient: Orientation`（识别块产出）。完整版 C 闭环坐实——`step()` 里：触碰→`read_orient(touching_id)`（读本地缓存，`feed_brain` 改为**总是喂本地缓存 + 同步 mind_server**）→`orient==Avoid` 时决策目标覆盖成「逃离触碰物反方向」（识别到的危险真调制移动，不只是算出来）→ 后果→学习。`to_json` 加 `orient`（avoid/neutral/approach）+ `touching_id` 展示。对话 prompt 优化（脑子=Rust 项目/身体=2D，效价标注由 life mind 算出）。observatory 测试绿。
+
+**续（2D 生态危险刺激）**：加 `ObjKind::Thorn`（荆棘，stimulus_id=6）——碰到就割伤（冷+0.3、能量-0.3、效价-0.3），需求差分 outcome ≈ -0.3 明确负于 orient 的 -0.1 阈值。测试 `thorn_learns_danger_and_avoids`：反复割伤 → associative 学成负后果 → orient Avoid（识别→回避闭环可见化）。2D 生态现在有「食物→好、水→好、石头→中性、荆棘→坏」，orient 不再全是 Neutral。

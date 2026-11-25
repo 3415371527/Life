@@ -61,6 +61,8 @@ pub enum ObjKind {
     Rock,
     Tree,
     Light,
+    /// 荆棘：危险刺激——碰到就割伤（负后果），associative 学成 Avoid，身体逃开。
+    Thorn,
 }
 
 impl ObjKind {
@@ -71,6 +73,7 @@ impl ObjKind {
             ObjKind::Rock => "石头",
             ObjKind::Tree => "树",
             ObjKind::Light => "光",
+            ObjKind::Thorn => "荆棘",
         }
     }
     pub fn key(&self) -> &'static str {
@@ -80,6 +83,7 @@ impl ObjKind {
             ObjKind::Rock => "rock",
             ObjKind::Tree => "tree",
             ObjKind::Light => "light",
+            ObjKind::Thorn => "thorn",
         }
     }
     pub fn from_key(k: &str) -> Option<ObjKind> {
@@ -89,11 +93,12 @@ impl ObjKind {
             "rock" => Some(ObjKind::Rock),
             "tree" => Some(ObjKind::Tree),
             "light" => Some(ObjKind::Light),
+            "thorn" => Some(ObjKind::Thorn),
             _ => None,
         }
     }
     /// 刺激身份键（与 life crate 的 `stimulus_id: u32` 对齐；0=通用/无特定刺激）。
-    /// 稳定映射：Food=1, Water=2, Rock=3, Tree=4, Light=5——「摸石头」≠「摸树」的身份来源。
+    /// 稳定映射：Food=1, Water=2, Rock=3, Tree=4, Light=5, Thorn=6——「摸石头」≠「摸树」≠「摸荆棘」的身份来源。
     pub fn stimulus_id(&self) -> u32 {
         match self {
             ObjKind::Food => 1,
@@ -101,6 +106,7 @@ impl ObjKind {
             ObjKind::Rock => 3,
             ObjKind::Tree => 4,
             ObjKind::Light => 5,
+            ObjKind::Thorn => 6,
         }
     }
 }
@@ -125,6 +131,7 @@ impl Obj {
             ObjKind::Rock => Obj { kind, x, y, temp: -0.4, hardness: 0.9, wetness: 0.1, energy: 0.0 },
             ObjKind::Tree => Obj { kind, x, y, temp: 0.1, hardness: 0.6, wetness: 0.4, energy: 0.4 },
             ObjKind::Light => Obj { kind, x, y, temp: 0.8, hardness: 0.0, wetness: 0.0, energy: 0.2 },
+            ObjKind::Thorn => Obj { kind, x, y, temp: -0.6, hardness: 1.0, wetness: 0.0, energy: 0.0 },
         }
     }
 }
@@ -207,6 +214,7 @@ impl Sim {
             Obj::make(ObjKind::Rock, 0.7, 0.9),
             Obj::make(ObjKind::Tree, 0.15, 0.15),
             Obj::make(ObjKind::Light, 0.85, 0.85),
+            Obj::make(ObjKind::Thorn, 0.45, 0.45), // 危险刺激：割伤
         ];
         let mut s = Sim {
             edges: Edges::default(),
@@ -500,6 +508,7 @@ impl Sim {
             let comfort = match o.kind {
                 ObjKind::Food | ObjKind::Light | ObjKind::Tree => 0.8,
                 ObjKind::Water | ObjKind::Rock => 0.3,
+                ObjKind::Thorn => 0.2, // 荆棘不舒服
             };
             self.feels_comfort = (self.feels_comfort + 0.3 * (comfort - self.feels_comfort)).clamp(0.0, 1.0);
         } else {
@@ -592,6 +601,14 @@ impl Sim {
                         self.objects[i].x = (self.objects[i].x + (o.x - self.x) * 0.2).clamp(0.0, 1.0);
                         self.objects[i].y = (self.objects[i].y + (o.y - self.y) * 0.2).clamp(0.0, 1.0);
                     }
+                }
+                ObjKind::Thorn => {
+                    // 荆棘割伤：负后果（冷增加=痛、能量损失）。associative 学成「荆棘→坏」→ orient Avoid → 身体逃开。
+                    // 冷 +0.3 使需求差分 outcome ≈ -0.3，明确负于 orient 的 -0.1 阈值。
+                    self.cold = (self.cold + 0.3).min(1.0);
+                    self.energy = (self.energy - 0.3).max(0.0);
+                    self.valence = (self.valence - 0.3).clamp(-1.0, 1.0);
+                    self.surprise = (self.surprise + 0.3).min(1.0);
                 }
             }
         }
@@ -783,5 +800,30 @@ mod tests {
         }
         let rock_v = s2.brain.associative.predict(ObjKind::Rock.stimulus_id());
         assert!(rock_v.abs() < 0.1, "石头应学出≈0，实际 {rock_v}");
+    }
+
+    /// 危险刺激杀线（C 完整版）：荆棘割伤 → 负后果 → associative 学成危险 → orient Avoid → 身体逃开。
+    #[test]
+    fn thorn_learns_danger_and_avoids() {
+        let mut s = Sim::new(0xA7F3);
+        for _ in 0..50 {
+            if let Some((tx, ty)) = s
+                .objects
+                .iter()
+                .find(|o| o.kind == ObjKind::Thorn)
+                .map(|o| (o.x, o.y))
+            {
+                s.x = tx;
+                s.y = ty;
+            }
+            // 无需求 → 无目标 → 停在荆棘旁反复割伤（确保每步都触发负后果）。
+            s.hunger = 0.0;
+            s.thirst = 0.0;
+            s.cold = 0.0;
+            s.step();
+        }
+        let thorn_v = s.brain.associative.predict(ObjKind::Thorn.stimulus_id());
+        assert!(thorn_v < 0.0, "荆棘应学成负后果（危险），实际 {thorn_v}");
+        assert_eq!(s.orient, Orientation::Avoid, "学到的危险应产出 Avoid");
     }
 }
