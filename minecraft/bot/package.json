@@ -1,0 +1,16 @@
+{
+  "name": "cyber-life-minecraft-bot",
+  "version": "0.1.0",
+  "description": "AYANE 的 Minecraft 身体：mineflayer bot + 需求/情绪模型 + 状态落盘",
+  "private": true,
+  "type": "commonjs",
+  "main": "her.js",
+  "scripts": {
+    "start": "node her.js"
+  },
+  "dependencies": {
+    "mineflayer": "^4.26.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "prismarine-viewer": "^1.31.0"
+  }
+}

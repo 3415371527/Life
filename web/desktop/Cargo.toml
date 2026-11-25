@@ -1,0 +1,16 @@
+[package]
+name = "observatory"
+version = "0.1.0"
+edition = "2021"
+description = "赛博生命体观测站 · 桌面版"
+
+[dependencies]
+serde_json = "1.0.154"
+tao = "0.37.3"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+wry = "0.57.3"
+life = { path = "../.." }
+
+[[bin]]
+name = "observatory"
+path = "src/main.rs"

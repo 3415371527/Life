@@ -8,10 +8,12 @@
 //! 思想 / 审美 后置；"可遗传"待 evolve 的自复制/谱系。
 
 use crate::aesthetics::{Aesthetics, Experience};
+use crate::alaya::AlayaVijnana;
 use crate::generative::GenerativeModel;
 use crate::memory::{Episode, Memory};
 use crate::soma::{Action, EAT_GAIN};
 use crate::variational::VariationalInference;
+use std::cell::Cell;
 
 /// 探索下界：探索目标下，效价低于此才放弃探索。
 pub const EXPLORE_VALENCE_FLOOR: f64 = -20.0;
@@ -31,6 +33,10 @@ pub const UNCERTAINTY_PENALTY: f64 = 0.1;
 /// 不确定（方差大）→ 探索的信息增益大 → 更倾向探索（认识论觅食）；确定 → 更务实。
 /// 标定：需满足①稳态不确定探索/确定休息（scale>0.00166）②深度亏空务实吃（scale<0.00556），取 0.003。
 pub const INFO_GAIN_SCALE: f64 = 0.003;
+/// 阿莱耶识先验尺度：把 bias（∈[-1,1]）放大到与务实/认识论价值同量纲，作为动作先验偏置。
+/// 取 20：bias 幅度 ±20，小于深度亏空时 Eat vs Explore 的务实差距（~70），
+/// 因此先验无法推翻生存优先（安全门仍是硬约束），只能在盈余区翻转探索决策。
+pub const ALAYA_SCALE: f64 = 20.0;
 
 /// 体感信号（体→脑通路产物）：效价 = 能量偏离稳态的符号量。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,6 +81,12 @@ pub struct Mind {
     generative: GenerativeModel,
     /// 变分推理（FEP 感知）：从带噪声体感递推推断真实效价（后验信念）。
     variational: VariationalInference,
+    /// 实测：本生命周期内生成预测的真实调用次数（计量打点，进 fitness 的成本口径）。
+    predict_calls: Cell<u64>,
+    /// 实测：本生命周期内生成预测的真实操作数（从 predict_counted 逐条累加）。
+    ops: Cell<u64>,
+    /// 阿莱耶识底质（第八识先验）：跨代存、慢累积、作为行动先验偏置进动作选择。
+    alaya: AlayaVijnana,
 }
 
 impl Mind {
@@ -91,12 +103,38 @@ impl Mind {
             aesthetics: Aesthetics::new(0.0),
             generative: GenerativeModel::new(1.0, 1.0),
             variational: VariationalInference::new(0.0, 100.0, 1.0).with_process_noise(3.0),
+            predict_calls: Cell::new(0),
+            ops: Cell::new(0),
+            alaya: AlayaVijnana::default(),
         }
     }
 
     /// 生成模型（观测/测试用）：脑的动力学模型，会随预测误差学习。
     pub fn generative(&self) -> &GenerativeModel {
         &self.generative
+    }
+
+    /// 认知复杂度旋钮（观测/测试用）：当前生成模型阶数。
+    pub fn generative_order(&self) -> u8 {
+        self.generative.order
+    }
+
+    /// 实测：本生命周期生成预测的真实调用次数（计量打点）。
+    pub fn predict_calls(&self) -> u64 {
+        self.predict_calls.get()
+    }
+
+    /// 实测：本生命周期生成预测的真实操作数（从 predict_counted 逐条累加）。
+    pub fn total_ops(&self) -> u64 {
+        self.ops.get()
+    }
+
+    /// 计数 + 预测：每次生成预测都打点（真实调用次数 + 真实操作数，非静态建模）。
+    fn counted_predict(&self, v: f64, effect: f64) -> f64 {
+        self.predict_calls.set(self.predict_calls.get() + 1);
+        let (val, ops) = self.generative.predict_counted(v, effect);
+        self.ops.set(self.ops.get() + ops);
+        val
     }
 
     /// 变分感知到的效价（后验均值，从带噪声体感递推推断）。
@@ -115,9 +153,22 @@ impl Mind {
         self
     }
 
-    /// 记录一段经历（供后续 recall 调制行为）。
+    /// 设定认知复杂度（生成模型阶数），供进化从基因组继承认知复杂度。
+    pub fn with_generative_order(mut self, order: u8) -> Self {
+        self.generative = self.generative.with_order(order);
+        self
+    }
+
+    /// 设定阿莱耶识底质（跨代继承的第八识先验）。
+    pub fn with_alaya(mut self, alaya: AlayaVijnana) -> Self {
+        self.alaya = alaya;
+        self
+    }
+
+    /// 记录一段经历（供后续 recall 调制行为），并熏习阿莱耶识底质（后果价签慢累积）。
     pub fn remember(&mut self, episode: Episode) {
         self.memory.record(episode);
+        self.alaya.perfume(&episode);
     }
 
     /// 记忆条数（测试/观测用）。
@@ -155,11 +206,14 @@ impl Mind {
 
         // 学习（变分推理）：上一 tick 的预测误差 → 更新生成模型（用感知状态）。
         if let (Some(last_v), Some(last_trend)) = (self.last_valence, self.last_trend) {
-            self.generative.learn(last_v, last_trend, perceived, 0.0001);
+            // learn 的 predict 也计一次（先预测再喂给 learn，不重复 predict，账实一致）。
+            let learn_pred = self.counted_predict(last_v, last_trend);
+            self.generative
+                .learn_with_prediction(last_v, last_trend, perceived, 0.0001, learn_pred);
         }
 
         // 预测：学到的生成模型预测下一感知状态（默认 inertia=1, action_gain=1 = 外推 perceived+trend）。
-        let predicted = self.generative.predict(perceived, trend);
+        let predicted = self.counted_predict(perceived, trend);
 
         self.last_valence = Some(perceived);
         self.last_trend = Some(trend);
@@ -210,8 +264,8 @@ impl Mind {
         options
             .iter()
             .min_by(|(_, e1), (_, e2)| {
-                let p1 = self.generative.predict(current_valence, *e1).abs();
-                let p2 = self.generative.predict(current_valence, *e2).abs();
+                let p1 = self.counted_predict(current_valence, *e1).abs();
+                let p2 = self.counted_predict(current_valence, *e2).abs();
                 p1.partial_cmp(&p2).unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(a, _)| *a)
@@ -250,7 +304,7 @@ impl Mind {
             Action::Explore => -explore_choice.energy_cost,
         };
         // 务实成本：预测效价偏离稳态（0）的幅度。
-        let pragmatic = self.generative.predict(valence, effect).abs();
+        let pragmatic = self.counted_predict(valence, effect).abs();
         // 认识论价值：探索带来新颖信息，且信息增益随感知不确定性放大（认识论觅食）。
         // 能量安全门：只有盈余（valence ≥ 0）才考虑探索——生存优先，饿的时候务实主导。
         let epistemic = if action == Action::Explore && valence >= 0.0 {
@@ -260,7 +314,14 @@ impl Mind {
         };
         // 好奇度：风险厌恶越低越好奇（认识论价值权重越高）。
         let curiosity = 1.0 / (1.0 + self.aesthetics.risk_aversion);
-        pragmatic - curiosity * epistemic * EPISTEMIC_SCALE
+        // 阿莱耶识先验偏置：bias（价签）为正=有利则降低自由能（更被选），为负=危险则提高。
+        // 安全门（硬约束）：亏空（valence<0）时 Explore 一票否决，bias 不得复活该动作。
+        let alaya_prior = if action == Action::Explore && valence < 0.0 {
+            0.0
+        } else {
+            -self.alaya.bias(valence, action) * ALAYA_SCALE
+        };
+        pragmatic - curiosity * epistemic * EPISTEMIC_SCALE + alaya_prior
     }
 
     /// 完整主动推理：选期望自由能最低的动作——平衡"稳态务实"与"新颖认识"。
@@ -358,9 +419,11 @@ mod tests {
     fn memory_modulates_behavior() {
         let mut m = Mind::new(Goal::Explore);
         m.remember(Episode {
+            stimulus_id: 0,
             valence: -10.0,
             goal: Goal::Explore,
             action: Action::Explore,
+            next_valence: -10.0,
         });
         m.perceive(&SomaticSignal { valence: 20.0 });
         assert_eq!(m.goal(), Goal::Homeostasis); // 被记忆抑制探索
@@ -377,9 +440,11 @@ mod tests {
         // 亲代有"低效价探索过"的记忆。
         let mut parent = Mind::new(Goal::Explore);
         parent.remember(Episode {
+            stimulus_id: 0,
             valence: -10.0,
             goal: Goal::Explore,
             action: Action::Explore,
+            next_valence: -10.0,
         });
 
         // 子代继承亲代记忆（克隆）。
@@ -568,6 +633,72 @@ mod tests {
         assert_eq!(
             Mind::derive_goal(Goal::Homeostasis, &SomaticSignal { valence: 20.0 }, EXPLORE_VALENCE_FLOOR),
             Goal::Explore
+        );
+    }
+
+    /// 断言2（alaya_seed_biases_offspring_behavior）：亲代熏习「盈余探索→死」后，
+    /// 子代（空情景记忆 + 继承 alaya）在盈余效价下选 Explore 显著低于野生（安全门不拦此区）。
+    /// 用谨慎脑（λ=2）：认识论价值小，ALAYA_SCALE=20 的先验足以翻转探索决策。
+    #[test]
+    fn alaya_seed_biases_offspring_behavior() {
+        let mut parent_alaya = AlayaVijnana::default();
+        for _ in 0..2000 {
+            parent_alaya.perfume(&Episode {
+                stimulus_id: 0,
+                valence: 20.0,
+                goal: Goal::Explore,
+                action: Action::Explore,
+                next_valence: -100.0, // 探索致死
+            });
+        }
+        let wild = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        let offspring = Mind::new(Goal::Homeostasis)
+            .with_aesthetics(Aesthetics::new(2.0))
+            .with_alaya(parent_alaya);
+
+        assert_eq!(wild.act_by_free_energy(20.0), Action::Explore, "野生盈余应探索");
+        assert_ne!(
+            offspring.act_by_free_energy(20.0),
+            Action::Explore,
+            "子代应被熏习后的 alaya 偏置远离 Explore"
+        );
+    }
+
+    /// 断言3（alaya_ablation_erases_cross_life_bias）：冻结 alaya（不熏习）⇒ 子代与野生行为无差异。
+    #[test]
+    fn alaya_ablation_erases_cross_life_bias() {
+        let wild = Mind::new(Goal::Homeostasis).with_aesthetics(Aesthetics::new(2.0));
+        let offspring = Mind::new(Goal::Homeostasis)
+            .with_aesthetics(Aesthetics::new(2.0))
+            .with_alaya(AlayaVijnana::default());
+        assert_eq!(
+            wild.act_by_free_energy(20.0),
+            offspring.act_by_free_energy(20.0),
+            "冻结 alaya 应与野生行为无差异"
+        );
+    }
+
+    /// 安全门硬约束：正 bias 不应复活被门锁死的 Explore（深度亏空仍吃，生存优先不被先验推翻）。
+    #[test]
+    fn positive_bias_does_not_revive_gated_explore() {
+        let mut parent_alaya = AlayaVijnana::default();
+        for _ in 0..2000 {
+            parent_alaya.perfume(&Episode {
+                stimulus_id: 0,
+                valence: 20.0,
+                goal: Goal::Explore,
+                action: Action::Explore,
+                next_valence: 100.0, // 探索→大获（正后果）
+            });
+        }
+        let offspring = Mind::new(Goal::Homeostasis)
+            .with_aesthetics(Aesthetics::new(2.0))
+            .with_alaya(parent_alaya);
+        // 深度亏空（valence=-60）：即使 Explore 有正 bias，安全门仍锁死 → 吃。
+        assert_eq!(
+            offspring.act_by_free_energy(-60.0),
+            Action::Eat,
+            "深度亏空应吃，正 bias 不应复活被锁死的 Explore"
         );
     }
 }

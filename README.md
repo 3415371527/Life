@@ -66,6 +66,17 @@ Life/
 - [x] **第三十三步 端到端带噪声感知**：主动推理用去噪后验均值，噪声下完整活体稳态调控
 - [x] **第三十四步 完整 FEP 接进回路 + 行为网络在线训练**：System 3 自由能最小化 + POET 在线学行为表征
 - [x] **第三十五步 在线种群生态**：共享食物竞争、死亡驱动自然选择、在线繁殖演化（`cargo test` **95/95 绿**）
+- [x] **压缩腿进真实进化（2026-11-25 续）**：认知复杂度（生成模型阶数）成为可遗传第 3 基因；实测认知成本（真实操作计数 `predict_counted`）+ 帕累托前沿选择（NSGA-II）接进 `generation_efficient`——进化在存活不退化下把 order 压到 1、实测成本降 81%，带存活可行性门 / cost-OFF 同回路对照 / 置换对照 / 灭绝返回 None。详见 `docs/DECISIONS.md` 2026-11-25。
+- [x] **阿莱耶识底质（第46步）**：`src/alaya.rs` 第八识底质——24 种子（8 效价桶×3 动作）慢累积先验，`perfume` 熏习用**后果**效价作价签、`bias` 作动作先验偏置进 `act_by_free_energy`（安全门：亏空时 Explore 一票否决、bias 不复活）；子代跨代受亲代先验偏置。详见 DECISIONS 2026-11-25。
+- [x] **LIF SNN 电信号（第48步）**：`src/snn.rs` LIF 神经元（泄漏积分+阈值发放+复位+不应期），`coupling.use_snn` 可选（默认关），`snn_encode` 用**首脉冲时延**做时间码编码（效价→电流→spike→幅度）。详见 DECISIONS 2026-11-25。
+- [x] **Minecraft 作为生活场景（Phase 1 + Know 层）**：`src/minecraft_mind.rs`（无状态情感反射+性格塑形）+ `src/bin/mind_server.rs`（TCP IPC，心智永不离开 Rust）+ `her.js` 改心智驱动 + `src/game_knowledge.rs`（游戏常识：危险/食物/方块表，`best_food` 选最好吃的）。详见 DECISIONS 2026-11-25。
+- [x] **记忆巩固（第49步）**：`src/consolidation.rs` 把「重复想起 → 升级」接到 alaya 熏习 + SNN 时间码——一条记忆被想起 → SNN 发一个脉冲（一次想起 = 一个脉冲）+ alaya 慢累积 salience（熏习）+ salience 跨阈值升 level（0=过眼就忘→3=最难忘）。**身份 vs 评价分离**：`MemoryItem` 带 `stimulus_id` 身份键 + `valence/action/next_valence` 评价元数据，同效价同动作但不同身份的刺激（摸石头≠摸树）不坍缩。`Episode` 全链加 `stimulus_id` + `Memory::recall_id`（按身份召回，无同身份返回 None 不回退）。
+- [x] **身份键控联想学习（第50步）**：`src/associative.rs` 单刺激 Rescorla-Wagner——`learn(stimulus_id, outcome)` 学「是哪个刺激预测哪个后果」（`V[S] += α·(outcome−V[S])`），`salience(stimulus_id)=|V|` 是「有用度」判别量（非 |valence|+|next_valence|）。`orient(stimulus_id)` = 识别块产出 → 动作倾向（趋近/回避/中性），是身份进入**行为层**的唯一出口。身份特定判别放这里，`alaya` 保持低维压缩身份无关（分工，非缺陷）。反转测试杀「摸石头=摸树」坍缩。详见 DECISIONS 2026-11-25。
+- [x] **Minecraft 桥接身份（第51步）**：`Observation` 加 `stimulus_id`；`decide_oriented(obs, assoc)` 基础反射 + 身份联想（学到的危险刺激→无可见威胁也逃）；`mind_server` 持久 `Associative`（outcome 学习 + orient 决策）；`her.js` 送 `stimulus_id` + `outcome`（wellbeing 差分粗糙后果代理）。详见 DECISIONS 2026-11-25。
+- [x] **一条线 pipeline（第52步）**：`src/pipeline.rs` 把所有模块串成一条**闭环** step——识别(orient)→调制动作(action_override)→FEP 回路(soma+mind+memory+alaya, use_full_fep+λ=2)→associative.learn(关联)→consolidator.recall(巩固+SNN)→orient(识别产出)。**学习喂回决策**（学到的危险→保守、alaya bias 进决策、evolve 的 genome+fitness+reproduce 接进线）。测试 3 条：全模块同 step 驱动 / 危险 override 动作 / 可繁殖可评估。详见 DECISIONS 2026-11-25。
+- [x] **方向 1–6 功能耦合（第53步）**：`Pipeline` 重构为一条线同时驱动 6 方向——`brain: SharedBrain`（方向2）+ `explorer: AdaptiveExplorer`（方向5）；`step()` 接线方向 6 泛化（`orient_generalized`）+ 方向 5 探索门控 + 方向 4 Baldwin（use_full_fep）+ 方向 1/2 喂共享脑。集成测试 `all_six_directions_coupled_in_one_line`。**6 方向核心骨架全闭环**。详见 PROJECT-DIRECTIONS.md。
+
+当前 `cargo test` **230 测试 0 失败**（216 单元 + 14 集成 + 1 ignored bench）
 
 ## 里程碑
 

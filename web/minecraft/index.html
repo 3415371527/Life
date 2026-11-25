@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AYANE · Minecraft</title>
+<style>
+  :root {
+    --bg: #04070d;
+    --panel: #0a1220;
+    --panel2: #0e1a2c;
+    --line: #1c2c44;
+    --text: #c8d8f0;
+    --dim: #5f7290;
+    --accent: #58d8a8;
+    --accent2: #6fc3ff;
+    --warn: #e8b85a;
+    --danger: #e86a6a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 18px; background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  header .title { font-size: 15px; letter-spacing: 1px; }
+  header .title b { color: var(--accent); }
+  header .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
+  header .dot.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  header .sp { flex: 1; }
+  header a { color: var(--accent2); text-decoration: none; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; }
+  header a:hover { background: var(--panel2); }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  .view { flex: 1; position: relative; min-width: 0; }
+  .view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+  .view .offline {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; color: var(--dim); font-size: 14px;
+  }
+
+  aside {
+    width: 340px; background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px;
+  }
+  aside h2 { font-size: 12px; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+
+  .bar { height: 8px; background: #14202f; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .6s; }
+  .bar > i.warn { background: var(--warn); }
+  .bar > i.danger { background: var(--danger); }
+  .bar > i.blue { background: var(--accent2); }
+
+  .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin: 6px 0; }
+  .row .k { color: var(--dim); }
+  .row .v { font-variant-numeric: tabular-nums; }
+
+  .emo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .emo .cell { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; text-align: center; }
+  .emo .cell .n { font-size: 11px; color: var(--dim); }
+  .emo .cell .v { font-size: 16px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .last { font-size: 13px; color: var(--text); line-height: 1.5; }
+  .pos { font-family: Consolas, monospace; font-size: 12px; color: var(--accent2); }
+  .inv { font-size: 12px; color: var(--dim); line-height: 1.6; word-break: break-all; }
+  .tag { display: inline-block; font-size: 10px; padding: 2px 7px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); margin-left: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <span class="title"><b>AYANE</b> · Minecraft 身体</span>
+  <span class="tag" id="dimTag">overworld</span>
+  <span class="sp"></span>
+  <a href="/minecraft/live.html">📡 实况</a>
+  <a href="/ds/index.html">← 回 2D 生命舱</a>
+</header>
+<main>
+  <div class="view">
+    <iframe id="viewer" src="http://127.0.0.1:3007/" allow="fullscreen"></iframe>
+    <div class="offline" id="offline">
+      <div>第一人称画面未连接</div>
+      <div style="font-size:12px">等 bot 上线（http://127.0.0.1:3007/）后自动出现她的视野</div>
+    </div>
+  </div>
+  <aside>
+    <div>
+      <h2>身体</h2>
+      <div class="card">
+        <div class="row"><span class="k">生命</span><span class="v" id="health">–</span></div>
+        <div class="bar"><i id="healthBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">饱食</span><span class="v" id="food">–</span></div>
+        <div class="bar"><i id="foodBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">位置</span><span class="v pos" id="pos">–</span></div>
+      </div>
+    </div>
+    <div>
+      <h2>需求</h2>
+      <div class="card">
+        <div class="row"><span class="k">饿</span><span class="v" id="hunger">–</span></div>
+        <div class="bar"><i id="hungerBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">渴</span><span class="v" id="thirst">–</span></div>
+        <div class="bar"><i id="thirstBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">冷</span><span class="v" id="cold">–</span></div>
+        <div class="bar"><i id="coldBar" style="width:0%"></i></div>
+      </div>
+    </div>
+    <div>
+      <h2>情绪</h2>
+      <div class="emo">
+        <div class="cell"><div class="n">效价</div><div class="v" id="valence">–</div></div>
+        <div class="cell"><div class="n">唤醒</div><div class="v" id="arousal">–</div></div>
+        <div class="cell"><div class="n">恐惧</div><div class="v" id="fear">–</div></div>
+        <div class="cell"><div class="n">好奇</div><div class="v" id="curiosity">–</div></div>
+      </div>
+    </div>
+    <div>
+      <h2>经历</h2>
+      <div class="card">
+        <div class="row"><span class="k">吃了</span><span class="v" id="eatCount">–</span></div>
+        <div class="row"><span class="k">饮水</span><span class="v" id="drinkCount">–</span></div>
+        <div class="row"><span class="k">存活</span><span class="v" id="survived">–</span></div>
+        <div class="last" id="lastText" style="margin-top:10px">–</div>
+      </div>
+    </div>
+    <div>
+      <h2>背包</h2>
+      <div class="card"><div class="inv" id="inventory">–</div></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+function setBar(el, v, max, danger) {
+  const p = Math.max(0, Math.min(100, v / max * 100));
+  el.style.width = p + '%';
+  el.className = (p < 25 ? 'danger' : p < 45 ? 'warn' : '');
+}
+async function poll() {
+  try {
+    const r = await fetch('/minecraft/state.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('no state');
+    const s = await r.json();
+    const fresh = (Date.now() - s.at) < 10000;   // 10 秒内写过 = bot 还活着，第一人称画面在
+    if (fresh && !window.__viewerFresh) {
+      // 刚从离线变在线：重载 iframe，让它去连 3007
+      const f = $('viewer');
+      f.src = f.src;
+    }
+    window.__viewerFresh = fresh;
+    $('dot').classList.toggle('on', fresh);
+    $('offline').style.display = fresh ? 'none' : 'flex';
+    $('dimTag').textContent = s.world || 'overworld';
+    $('health').textContent = s.health + ' / 20';
+    $('food').textContent = s.food + ' / 20';
+    $('healthBar').style.width = (s.healthLvl * 100) + '%';
+    $('foodBar').style.width = (s.foodLvl * 100) + '%';
+    setBar($('healthBar'), s.health, 20, true);
+    setBar($('foodBar'), s.food, 20, true);
+    $('pos').textContent = `(${s.pos.x}, ${s.pos.y}, ${s.pos.z})`;
+    $('hunger').textContent = s.hunger.toFixed(2);
+    $('thirst').textContent = s.thirst.toFixed(2);
+    $('cold').textContent = s.cold.toFixed(2);
+    setBar($('hungerBar'), s.hunger, 1, false);
+    setBar($('thirstBar'), s.thirst, 1, false);
+    setBar($('coldBar'), s.cold, 1, false);
+    $('valence').textContent = s.valence.toFixed(2);
+    $('arousal').textContent = s.arousal.toFixed(2);
+    $('fear').textContent = s.fear.toFixed(2);
+    $('curiosity').textContent = s.curiosity.toFixed(2);
+    $('eatCount').textContent = s.eatCount;
+    $('drinkCount').textContent = s.drinkCount;
+    $('survived').textContent = s.survivedTicks + ' s';
+    $('lastText').textContent = s.lastText || '–';
+    $('inventory').textContent = (s.inventory && s.inventory.length) ? s.inventory.join('、') : '空';
+  } catch (e) {
+    $('dot').classList.remove('on');
+    $('offline').style.display = 'flex';
+    window.__viewerFresh = false;
+  }
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

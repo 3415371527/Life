@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>生命舱 · dsh-pet 搬运动画</title>
+<style>
+  html,body{margin:0;height:100%;background:#04070D;overflow:hidden;
+    font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;color:#DCEBF7;
+    -webkit-user-select:none;user-select:none}
+  #bg{position:absolute;inset:0;background:
+      radial-gradient(1200px 900px at 50% 42%, #0A1626 0%, #050A14 58%, #0F2438 130%)}
+
+  /* ============ 生命舱 ============ */
+  #chamber{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:480px;height:520px;border-radius:28px;overflow:hidden;
+    box-shadow:0 0 40px rgba(79,168,224,.18);
+    animation:breathe 4s ease-in-out infinite}
+  @keyframes breathe{
+    0%,100%{box-shadow:0 0 34px rgba(79,168,224,.10)}
+    50%{box-shadow:0 0 52px rgba(79,168,224,.26)}}
+  #chamber::before{content:"";position:absolute;inset:0;border-radius:28px;
+    border:1px solid rgba(143,227,240,.40);z-index:5;pointer-events:none}
+  #chamber::after{content:"";position:absolute;inset:6px;border-radius:23px;
+    border:1px solid rgba(255,255,255,.08);z-index:5;pointer-events:none}
+  /* 舱内：上半深空 / 下半海床 / 中间水面线 */
+  .deep{position:absolute;inset:0;background:radial-gradient(120% 70% at 50% 12%,
+     #0C1B2E 0%, #081321 55%, #050C16 100%)}
+  .seabed{position:absolute;left:0;right:0;bottom:0;height:46%;
+    background:linear-gradient(180deg,rgba(12,26,42,0) 0%,rgba(8,18,30,.9) 60%,#050C16 100%)}
+  .seabed i{position:absolute;left:6%;right:6%;height:1px;background:rgba(143,227,240,.08)}
+  .surfline{position:absolute;left:0;right:0;top:47%;height:2px;
+    background:linear-gradient(90deg,transparent,rgba(143,227,240,.22),transparent);
+    animation:surf 4s ease-in-out infinite}
+  @keyframes surf{0%,100%{transform:translateY(0)}50%{transform:translateY(-1px)}}
+
+  /* ============ 她 ============ */
+  #stage{position:absolute;inset:0;cursor:pointer;z-index:2}
+  #stage video{position:absolute;left:50%;top:50%;
+    width:962px;height:541px;max-width:none;
+    transform:translate(-50%,-50%);
+    filter:drop-shadow(0 10px 24px rgba(0,0,0,.55))}
+  #stage.dragging{cursor:grabbing}
+
+  /* HUD */
+  #hud{position:absolute;left:0;right:0;bottom:9px;text-align:center;z-index:6;
+    pointer-events:none}
+  #hud .name{font-size:13px;letter-spacing:.10em}
+  #hud .st{font-size:10px;letter-spacing:.22em;color:#7E9BB5;margin-top:3px;
+    font-family:Consolas,monospace}
+  #fcorner{position:absolute;left:14px;top:12px;z-index:6;font-family:Consolas,monospace;
+    font-size:11px;color:#8FE3F0;opacity:.65}
+  .corner{position:absolute;width:20px;height:20px;border:1px solid rgba(143,227,240,.25);z-index:6}
+
+  /* ============ 控制台 ============ */
+  #panel{position:absolute;right:14px;top:14px;width:252px;max-height:calc(100% - 28px);
+    overflow:auto;padding:13px 15px;border-radius:12px;
+    background:rgba(8,16,28,.74);border:1px solid rgba(143,227,240,.14);
+    backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+  #panel h1{font-size:10px;letter-spacing:.20em;color:#8FE3F0;margin:0 0 10px;font-weight:600}
+  .grp{margin:11px 0 3px;font-size:9.5px;letter-spacing:.16em;color:#5C7A94;
+    border-top:1px solid rgba(143,227,240,.10);padding-top:8px}
+  .row{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+  button{padding:5px 8px;font-size:10.5px;cursor:pointer;font-family:inherit;
+    color:#BFD9EC;background:rgba(143,227,240,.06);
+    border:1px solid rgba(143,227,240,.16);border-radius:6px;transition:.15s}
+  button:hover{background:rgba(143,227,240,.15);color:#fff}
+  button.on{background:rgba(143,227,240,.22);border-color:rgba(143,227,240,.5);color:#EAF7FF}
+  #now{position:absolute;left:16px;top:34px;font-family:Consolas,monospace;font-size:10px;
+    color:#4E6C86;letter-spacing:.12em;z-index:6;line-height:1.9}
+  #now b{color:#8FE3F0;font-weight:400}
+  #cap{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+    font-size:10px;letter-spacing:.24em;color:rgba(143,227,240,.22);white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+
+<div id="chamber">
+  <div class="deep"></div>
+  <div class="seabed">
+    <i style="bottom:22%"></i><i style="bottom:31%"></i><i style="bottom:40%"></i>
+    <i style="bottom:52%"></i><i style="bottom:63%"></i><i style="bottom:74%"></i>
+  </div>
+  <div class="surfline"></div>
+  <div id="stage"><video id="v" muted playsinline preload="auto"></video></div>
+  <div id="fcorner">F 0.0342</div>
+  <div class="corner" style="left:10px;top:10px;border-right:0;border-bottom:0"></div>
+  <div class="corner" style="right:10px;top:10px;border-left:0;border-bottom:0"></div>
+  <div class="corner" style="left:10px;bottom:10px;border-right:0;border-top:0"></div>
+  <div class="corner" style="right:10px;bottom:10px;border-left:0;border-top:0"></div>
+  <div id="hud"><div class="name">蓝毛小女仆</div><div class="st" id="st">IDLE</div></div>
+</div>
+
+<div id="now">NOW <b id="nowName">—</b><br>QUEUE <b id="qlen">0</b></div>
+
+<div id="panel">
+  <h1>dsh-pet · 状态机</h1>
+
+  <div class="grp">AUTO</div>
+  <div class="row"><button id="bAuto" class="on">自动生活</button></div>
+
+  <div class="grp">IDLE / TURN / DRAG</div>
+  <div class="row" id="r-idle"></div>
+
+  <div class="grp">点击回应（5）</div>
+  <div class="row" id="r-click"></div>
+
+  <div class="grp">随机小动作 · 权重 20</div>
+  <div class="row" id="r-c1"></div>
+
+  <div class="grp">玩耍 · 权重 20</div>
+  <div class="row" id="r-c2"></div>
+
+  <div class="grp">吃什么 · 权重 16</div>
+  <div class="row" id="r-c3"></div>
+
+  <div class="grp">时节 · 权重 14</div>
+  <div class="row" id="r-c4"></div>
+
+  <div class="grp">文字 · 权重 10</div>
+  <div class="row" id="r-c5"></div>
+
+  <div class="grp">余额六档</div>
+  <div class="row" id="r-bal"></div>
+
+  <div class="grp">工作状态联动（六档）</div>
+  <div class="row" id="r-work"></div>
+
+  <div class="grp">移动</div>
+  <div class="row" id="r-move"></div>
+</div>
+
+<div id="cap">DSH-PET ASSETS · 114 ANIMATIONS · VP9 ALPHA</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   从 dsh-pet/assets/config.jsonc 逐条搬过来的状态机
+   ============================================================ */
+const CFG = {
+  idle: ["待机呼吸休闲"],
+  turn: ["东张西望"],
+  drag: ["被鼠标拖拽悬空反馈"],
+  clicks: ["点击回应-开心跃动","点击回应-害羞惊讶","点击回应-傲娇生气","点击回应-挠痒咯咯笑","点击回应-元气挥手"],
+  moves: ["螃蟹走路","原地漂浮踏步","原地左转奔跑"],
+  categories: [
+    { id:"小动作", weight:20, actions:[
+      "悠闲哼歌","超大伸懒腰","原地敲击桌面互动","原地重力下蹲压缩","哈欠连天",
+      "原地小憩沉眠","女仆屈膝礼仪","被吓一跳","小幅度原地360度旋转展示",
+      "偷吃零食被抓住","用鲸鱼尾巴拍打地面","打瞌睡被惊醒","照镜子","整体换装试色",
+      "轻快记录","写代码","摇扇纳凉","晨间刷牙"]},
+    { id:"玩耍", weight:20, actions:[
+      "原地专心玩魔方","原地蹲下玩玩具汽车","鲸鱼吐泡泡特效","原地跳跃抓碎头顶物品",
+      "玩游戏气急败坏","玩水枪","小提琴演奏","蓝鲸现世","优雅女仆舞","轻快摇摆舞",
+      "可爱宅舞","吹气球","动物环绕","放风筝","拆礼物","变鸽子","扑克魔术",
+      "抽陀螺","吹笛子","蝴蝶蜜蜂环绕头顶开花","撸猫","凭空生花","骑木马",
+      "三球抛接","踢毽子","下五子棋","荡秋千"]},
+    { id:"吃什么", weight:16, actions:[
+      "吃白饭","大口吃零食","吃Token","吃早餐","吃午餐","吃晚餐","吃冰淇淋融化",
+      "吃大闸蟹","吃糖葫芦","吃长寿面","吃西瓜","涮火锅"]},
+    { id:"时节", weight:14, actions:[
+      "被落叶淹没","中秋赏月吃月饼","堆雪人","放烟花","吃粽子","吃年糕","吃青团",
+      "吃腊八粥","吃重阳糕","收红包","写福字","穿针乞巧","舞狮头","讨糖南瓜灯",
+      "插茱萸赏菊","放河灯","萌化小幽灵","装点圣诞树","放孔明灯","吃汤圆","吃饺子"]},
+    { id:"文字", weight:10, noMirror:true, actions:["是啊，吃什么","深度思考碎碎念"]}
+  ],
+  events: {
+    balance: ["余额-钱袋满溢","余额-金袋叮当","余额-钱袋如常","余额-数金皱眉","余额-袋空如洗","余额-分文不剩"],
+    whisper: ["碎碎念-擦桌碎碎念","碎碎念-发呆碎碎念","碎碎念-对屏碎碎念"],
+    workStatus: ["工作状态-思考冒泡","工作状态-忙碌点按","工作状态-清点归档",
+                 "工作状态-原地踱步张望","工作状态-雀跃庆祝","工作状态-垂头叹气冒汗"]
+  }
+};
+const DIR = "anims/";
+
+/* ---------------- 播放器 ---------------- */
+const v = document.getElementById('v');
+const stage = document.getElementById('stage');
+const stEl = document.getElementById('st');
+const nowEl = document.getElementById('nowName');
+
+let playing = null;      // 当前动画名
+let autoTimer = null;
+let auto = true;
+let idleTimer = null;
+
+function setStatus(s){ stEl.textContent = s; }
+
+function play(name, opts){
+  opts = opts || {};
+  const src = DIR + encodeURIComponent(name) + ".webm";
+  if (playing === name && !opts.force) return;
+  playing = name;
+  nowEl.textContent = name;
+  v.loop = !!opts.loop;
+  v.src = src;
+  v.play().catch(()=>{});
+  setStatus(opts.status || "PLAY");
+  clearTimeout(idleTimer);
+  if (!opts.loop) {
+    // 播完回 idle（loop 的动画不会触发 ended）
+    v.onended = () => { playing = null; backToIdle(); };
+  } else {
+    v.onended = null;
+  }
+}
+
+function backToIdle(){
+  play(pick(CFG.idle), { loop:true, status:"IDLE" });
+  scheduleAuto();
+}
+
+/* ---------------- 权重抽取 ---------------- */
+function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+
+function pickCategory(){
+  const total = CFG.categories.reduce((s,c)=>s+c.weight,0);
+  let r = Math.random()*total;
+  for (const c of CFG.categories){
+    r -= c.weight;
+    if (r <= 0) return c;
+  }
+  return CFG.categories[0];
+}
+
+/* 自动生活：idle 6–14 秒后，按权重抽一个分类，再抽一个动作 */
+function scheduleAuto(){
+  clearTimeout(autoTimer);
+  if (!auto) return;
+  const wait = 6000 + Math.random()*8000;
+  autoTimer = setTimeout(()=>{
+    if (!auto) return;
+    const c = pickCategory();
+    play(pick(c.actions), { loop:false, status: c.id.toUpperCase() });
+  }, wait);
+}
+
+/* ---------------- 交互 ---------------- */
+stage.addEventListener('click', ()=>{
+  play(pick(CFG.clicks), { loop:false, status:"CLICK" });
+  clearTimeout(autoTimer);
+  if (auto) scheduleAuto();
+});
+
+/* 拖拽（照抄 drag 动画的语义：被无形抓起悬空） */
+let dragging = false;
+stage.addEventListener('mousedown', ()=>{
+  dragging = true; stage.classList.add('dragging');
+  play(pick(CFG.drag), { loop:true, status:"DRAGGING" });
+});
+window.addEventListener('mouseup', ()=>{
+  if (!dragging) return;
+  dragging = false; stage.classList.remove('dragging');
+  playing = null; backToIdle();
+});
+
+/* ---------------- 面板 ---------------- */
+function mkRow(id, list, opts){
+  const box = document.getElementById(id);
+  list.forEach(name=>{
+    const b = document.createElement('button');
+    b.textContent = name.replace(/^(点击回应|工作状态|余额|碎碎念)[-－]/,'');
+    b.title = name;
+    b.onclick = ()=>{
+      play(name, opts || { loop:false, status:"MANUAL" });
+      clearTimeout(autoTimer);
+      if (auto) { v.onended = ()=>{ playing=null; backToIdle(); }; }
+    };
+    box.appendChild(b);
+  });
+}
+mkRow('r-idle', CFG.idle, { loop:true, status:"IDLE" });
+mkRow('r-idle', CFG.turn, { loop:false });
+mkRow('r-idle', CFG.drag, { loop:true });
+mkRow('r-click', CFG.clicks);
+mkRow('r-c1', CFG.categories[0].actions);
+mkRow('r-c2', CFG.categories[1].actions);
+mkRow('r-c3', CFG.categories[2].actions);
+mkRow('r-c4', CFG.categories[3].actions);
+mkRow('r-c5', CFG.categories[4].actions);
+mkRow('r-bal', CFG.events.balance);
+mkRow('r-work', CFG.events.workStatus);
+mkRow('r-move', CFG.moves);
+
+/* 自动开关 */
+const bAuto = document.getElementById('bAuto');
+bAuto.onclick = ()=>{
+  auto = !auto;
+  bAuto.classList.toggle('on', auto);
+  bAuto.textContent = auto ? '自动生活' : '已暂停';
+  if (!auto) clearTimeout(autoTimer);
+  else { playing = null; backToIdle(); }
+};
+
+/* ---------------- 启动 ---------------- */
+v.oncanplay = ()=>{ if (v.paused) v.play().catch(()=>{}); };
+play(CFG.idle[0], { loop:true, status:"IDLE" });
+})();
+</script>
+</body>
+</html>

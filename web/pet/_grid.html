@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#0b1119;font:9px monospace;color:#8FE3F0}
+.g{display:grid;grid-template-columns:repeat(4,320px);gap:2px}
+.c{position:relative;width:320px;height:180px;overflow:hidden;background:#000}
+video{width:320px;height:180px;display:block}
+.c b{position:absolute;left:3px;top:2px;background:#000a;padding:1px 3px;font-weight:400}
+</style></head><body><div class="g" id="g"></div>
+<script>
+const L=["待机呼吸休闲","东张西望","优雅女仆舞","放烟花","吃白饭","写代码","工作状态-思考冒泡","点击回应-开心跃动","蓝鲸现世","原地左转奔跑","余额-分钱不剩","碎碎念-对屏碎碎念"];
+const g=document.getElementById('g');
+L.forEach(n=>{const d=document.createElement('div');d.className='c';
+ d.innerHTML='<video src="anims/'+encodeURIComponent(n)+'.webm" autoplay muted loop playsinline></video><b>'+n+'</b>';
+ g.appendChild(d);});
+</script></body></html>

@@ -37,7 +37,7 @@ pub const EAT_GAIN: f64 = 30.0;
 pub const EXPLORE_COST: f64 = 20.0;
 
 /// 代谢动作（体可执行的词汇表，脑→体通路的产物）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     /// 进食：恢复能量（有上界，且只能从外部账本取食）。
     Eat,
@@ -146,6 +146,17 @@ impl Soma {
         }
 
         effective
+    }
+
+    /// 环境资源进食：直接增加能量（大世界里的"吃食物"，非外部验证收入）。
+    /// 这是"生态"路径，区别于 `FoodLedger` 的"经济"路径（签名验证的收入）。
+    /// 仍受 `MAX_ENERGY` 上界；已死时 no-op。
+    pub fn add_energy(&mut self, amount: f64) {
+        if !self.alive {
+            return;
+        }
+        let amount = amount.max(0.0);
+        self.energy = (self.energy + amount).min(MAX_ENERGY);
     }
 }
 

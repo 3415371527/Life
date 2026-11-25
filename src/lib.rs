@@ -54,10 +54,21 @@ pub mod edit_distance;
 pub mod pathfinding;
 pub mod kruskal;
 pub mod adaboost;
+pub mod learned_agent;
 pub mod aesthetics;
 pub mod thought;
 pub mod generative;
 pub mod variational;
+pub mod cost_meter;
+pub mod alaya;
+pub mod snn;
+pub mod minecraft_mind;
+pub mod game_knowledge;
+pub mod consolidation;
+pub mod associative;
+pub mod pipeline;
+pub mod drives;
+pub mod explore;
 
 /// 项目横幅与版本信息（纯描述，不涉及任何"已产生意识"类断言）。
 pub const BANNER: &str = "life v0.1.0 · 代谢体 × 脑子（骨架）";

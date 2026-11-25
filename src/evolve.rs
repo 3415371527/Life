@@ -24,6 +24,9 @@ use crate::verifier::Verifier;
 pub struct Genome {
     pub metabolism_decay_raw: f64,
     pub instinct_threshold_raw: f64,
+    /// 认知复杂度基因（1..=8，整数）：发育成生成模型阶数。成本 ∝ 阶数。
+    /// 用整数 + 在 mutate 内立即 clamp，保证 [1,8] 是**反射边界**（无吸收漂移、平稳分布均匀）。
+    pub generative_order_raw: u8,
 }
 
 impl Genome {
@@ -31,6 +34,16 @@ impl Genome {
         Self {
             metabolism_decay_raw,
             instinct_threshold_raw,
+            generative_order_raw: 1,
+        }
+    }
+
+    /// 显式指定认知复杂度基因（默认 `new` 是 1 阶）。
+    pub fn new_with_order(metabolism_decay_raw: f64, instinct_threshold_raw: f64, order: u8) -> Self {
+        Self {
+            metabolism_decay_raw,
+            instinct_threshold_raw,
+            generative_order_raw: order.clamp(1, 8),
         }
     }
 
@@ -39,14 +52,31 @@ impl Genome {
         Phenotype {
             metabolism_decay: self.metabolism_decay_raw.max(0.0),
             instinct_threshold: self.instinct_threshold_raw.clamp(0.0, 25.0),
+            // order 已是 [1,8] 整数，直接透传，无 round 半格偏置。
+            generative_order: self.generative_order_raw,
         }
     }
 
-    /// 真随机变异：每个基因独立在 `[-delta, +delta]` 均匀采样扰动。
+    /// 真随机变异：代谢/本能基因在 `[-delta, +delta]` 均匀采样扰动；
+    /// 认知复杂度基因做**离散对称变异**（-1/0/+1 等概率）且**在 mutate 内立即 clamp [1,8]**
+    /// ——反射边界，不是吸收边界，平稳分布均匀（每阶占用 ≈1/8）。
     pub fn mutate<R: Rng + ?Sized>(&self, rng: &mut R, delta: f64) -> Genome {
         Genome {
             metabolism_decay_raw: self.metabolism_decay_raw + rng.gen_range(-delta..=delta),
             instinct_threshold_raw: self.instinct_threshold_raw + rng.gen_range(-delta..=delta),
+            // 与其它基因同型（f64 gen_range）保持 RNG 消耗一致（不扰动固定种子的其它测试），
+            // 映射到 -1/0/+1 等概率 + 立即 clamp（反射边界）。
+            generative_order_raw: {
+                let u = rng.gen_range(-delta..=delta);
+                let d = if u < -delta / 3.0 {
+                    -1
+                } else if u > delta / 3.0 {
+                    1
+                } else {
+                    0
+                };
+                ((self.generative_order_raw as i16 + d).clamp(1, 8)) as u8
+            },
         }
     }
 
@@ -63,6 +93,11 @@ impl Genome {
             } else {
                 other.instinct_threshold_raw
             },
+            generative_order_raw: if rng.gen_bool(0.5) {
+                self.generative_order_raw
+            } else {
+                other.generative_order_raw
+            },
         }
     }
 }
@@ -72,6 +107,8 @@ impl Genome {
 pub struct Phenotype {
     pub metabolism_decay: f64,
     pub instinct_threshold: f64,
+    /// 认知复杂度（生成模型阶数，1..=8）。
+    pub generative_order: u8,
 }
 
 /// 谱系：代际关系。
@@ -193,6 +230,200 @@ pub fn fitness_coupled(org: &HeritableOrganism, food_supply: f64, max_ticks: u64
         ticks += 1;
     }
     ticks
+}
+
+/// 带学习的适应度（Baldwin 效应，方向 4）：`fitness_coupled` 用默认 coupling（use_full_fep=false），
+/// 所以 mind 的 alaya 慢先验**不进决策**——学习与演化是并列的，不是互构的。
+/// 本函数开 `use_full_fep` + 风险厌恶审美（λ=2，防探索过频拖死 soma），让 alaya bias 真正影响存活——
+/// 「终生学习（alaya 慢先验）塑造可遗传适应」的承重落点。
+pub fn fitness_with_learning(org: &HeritableOrganism, food_supply: f64, max_ticks: u64) -> u64 {
+    let pheno = org.genome.develop();
+    let mut c = Coupling::new(50.0);
+    c.metabolism_decay = pheno.metabolism_decay;
+    c.soma.modulate_instinct(pheno.instinct_threshold);
+    c.mind = org
+        .mind
+        .clone()
+        .with_aesthetics(crate::aesthetics::Aesthetics::new(2.0));
+    c.use_full_fep = true; // alaya bias 进决策
+    let mut ledger = funded_ledger(food_supply);
+    let mut ticks = 0;
+    for _ in 0..max_ticks {
+        if c.soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        c.step(&mut tap);
+        ticks += 1;
+    }
+    ticks
+}
+
+/// 帕累托口径的适应度：返回 (存活 tick, 实测认知成本)。
+/// 存活达标后按「成本越低越好」——成本项是唯一的「压缩腿」下行压力（命题 C 的新增，不动 fitness_coupled）。
+/// 认知复杂度（生成模型阶数）从基因组发育继承，实测成本 ∝ 阶数。
+pub fn fitness_efficient(org: &HeritableOrganism, food_supply: f64, max_ticks: u64) -> (u64, u64) {
+    let pheno = org.genome.develop();
+    let mut c = Coupling::new(50.0);
+    c.metabolism_decay = pheno.metabolism_decay;
+    c.soma.modulate_instinct(pheno.instinct_threshold);
+    // 继承记忆 + 承诺，并从基因组发育继承认知复杂度（genome 是 order 的唯一权威）。
+    c.mind = org.mind.clone().with_generative_order(pheno.generative_order);
+
+    let mut ledger = funded_ledger(food_supply);
+    let mut ticks = 0;
+    for _ in 0..max_ticks {
+        if c.soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        c.step(&mut tap);
+        ticks += 1;
+    }
+    // 实测成本 = 真实操作数（predict_counted 逐条累加，非单位成本模型）。
+    let total_ops = c.mind.total_ops();
+    (ticks, total_ops)
+}
+
+/// 从基因组发育出完整活体（soma + mind，mind 的认知复杂度从 order 基因继承），
+/// 实测 (存活, 认知成本)。用于真实进化：只演化 `Genome`，不升级对象类型（命题A）。
+pub fn fitness_efficient_genome(genome: &Genome, food_supply: f64, max_ticks: u64) -> (u64, u64) {
+    let pheno = genome.develop();
+    let mut c = Coupling::new(50.0);
+    c.metabolism_decay = pheno.metabolism_decay;
+    c.soma.modulate_instinct(pheno.instinct_threshold);
+    c.mind = c.mind.with_generative_order(pheno.generative_order);
+
+    let mut ledger = funded_ledger(food_supply);
+    let mut ticks = 0;
+    for _ in 0..max_ticks {
+        if c.soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        c.step(&mut tap);
+        ticks += 1;
+    }
+    (ticks, c.mind.total_ops())
+}
+
+/// 帕累托支配：a 支配 b 当且仅当 a 在每维都不差于 b、且至少一维严格更优。
+/// 两维：存活（越大越好）、成本（越小越好）。
+pub fn pareto_dominates(a: (u64, u64), b: (u64, u64)) -> bool {
+    a.0 >= b.0 && a.1 <= b.1 && (a.0 > b.0 || a.1 < b.1)
+}
+
+/// 非支配排序（NSGA-II）：返回每个候选的帕累托 rank（0 = 非支配前沿）。
+/// 用于帕累托前沿选择：前沿优先（rank 升序），同前沿内成本低者优先。
+pub fn pareto_ranks(fitness: &[(u64, u64)]) -> Vec<usize> {
+    let n = fitness.len();
+    let mut dominated_by = vec![0usize; n];
+    let mut dominates = vec![Vec::new(); n];
+    for i in 0..n {
+        for j in 0..n {
+            if i == j {
+                continue;
+            }
+            if pareto_dominates(fitness[i], fitness[j]) {
+                dominated_by[j] += 1;
+                dominates[i].push(j);
+            }
+        }
+    }
+    let mut ranks = vec![0usize; n];
+    let mut front: Vec<usize> = (0..n).filter(|&i| dominated_by[i] == 0).collect();
+    let mut r = 0usize;
+    while !front.is_empty() {
+        for &i in &front {
+            ranks[i] = r;
+        }
+        r += 1;
+        let mut next = Vec::new();
+        for &i in &front {
+            for &j in &dominates[i] {
+                dominated_by[j] -= 1;
+                if dominated_by[j] == 0 {
+                    next.push(j);
+                }
+            }
+        }
+        front = next;
+    }
+    ranks
+}
+
+/// 高效演化的共享逻辑：变异亲代 + 评估每个候选的 (存活, 成本)。
+/// 存活未满 `max_ticks` 者记为 (0, u64::MAX)（非 viable，被 viable 者支配）。
+fn evaluate_efficient_offspring(
+    parent: &Genome,
+    seed: u64,
+    n_offspring: usize,
+    food_supply: f64,
+    max_ticks: u64,
+) -> (Vec<Genome>, Vec<(u64, u64)>) {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let mut genomes: Vec<Genome> = (0..n_offspring)
+        .map(|_| parent.mutate(&mut rng, 0.5))
+        .collect();
+    genomes.push(*parent);
+    let fitness: Vec<(u64, u64)> = genomes
+        .iter()
+        .map(|g| {
+            let (s, c) = fitness_efficient_genome(g, food_supply, max_ticks);
+            if s < max_ticks {
+                (0, u64::MAX)
+            } else {
+                (s, c)
+            }
+        })
+        .collect();
+    (genomes, fitness)
+}
+
+/// 高效演化一代（压缩腿进真实循环）：帕累托前沿选择（存活可行性门 + 成本最小化）。
+/// 返回 `Option<Genome>`：`None` = 全体灭绝（不掩盖真实死亡）。只演化 `Genome`。
+pub fn generation_efficient(
+    parent: &Genome,
+    seed: u64,
+    n_offspring: usize,
+    food_supply: f64,
+    max_ticks: u64,
+) -> Option<Genome> {
+    let (genomes, fitness) =
+        evaluate_efficient_offspring(parent, seed, n_offspring, food_supply, max_ticks);
+    let ranks = pareto_ranks(&fitness);
+    let mut order: Vec<usize> = (0..genomes.len()).collect();
+    order.sort_by_key(|&i| (ranks[i], fitness[i].1));
+    if fitness[order[0]].0 == 0 {
+        None
+    } else {
+        Some(genomes[order[0]])
+    }
+}
+
+/// 高效演化的 cost-OFF 对照：同一变异 + 同一评估 + 同一存活可行性门，但只按存活选择（不看成本）。
+/// 用于证明压缩归因于成本项（同回路对照，非旧 `generation` 的混淆变量）。
+pub fn generation_efficient_survival_only(
+    parent: &Genome,
+    seed: u64,
+    n_offspring: usize,
+    food_supply: f64,
+    max_ticks: u64,
+) -> Option<Genome> {
+    let (genomes, fitness) =
+        evaluate_efficient_offspring(parent, seed, n_offspring, food_supply, max_ticks);
+    // 只按存活选择（存活降序，随机 tie-break），不看成本。
+    let mut rng = StdRng::seed_from_u64(seed ^ 0x5EED);
+    let tie: Vec<u64> = (0..genomes.len())
+        .map(|_| rng.gen_range(0..1_000_000u64))
+        .collect();
+    let mut order: Vec<usize> = (0..genomes.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(fitness[i].0), tie[i]));
+    if fitness[order[0]].0 == 0 {
+        None
+    } else {
+        Some(genomes[order[0]])
+    }
 }
 
 /// 比例选择：按存活 tick 占比抽样下一代亲代（更贴差异生存）。
@@ -495,6 +726,44 @@ pub fn measure_behavior(genome: &Genome, food_supply: f64, max_ticks: u64) -> [f
     [survival / max_ticks as f64, eat / max_ticks as f64]
 }
 
+/// 动作分布（策略描述子，方向 7 K2）：跑完整 FEP 回路，数 Eat/Rest/Explore 的比例，归一化 [0,1]。
+/// 这是「策略」层面（动作分布），不是「结果」层面（存活/成本）——codex 一审：结果变量换种子不变、
+/// 无法区分策略；动作分布才能区分「换个种子」和「换个策略」。
+pub fn measure_action_distribution(
+    genome: &Genome,
+    food_supply: f64,
+    max_ticks: u64,
+) -> [f64; 3] {
+    let pheno = genome.develop();
+    let mut c = Coupling::new(50.0);
+    c.metabolism_decay = pheno.metabolism_decay;
+    c.soma.modulate_instinct(pheno.instinct_threshold);
+    c.mind = c
+        .mind
+        .with_aesthetics(crate::aesthetics::Aesthetics::new(2.0));
+    c.use_full_fep = true; // 动作由 mind 选（策略），非固定 Rest
+    let mut ledger = funded_ledger(food_supply);
+    let mut counts = [0u64; 3]; // Eat / Rest / Explore
+    for _ in 0..max_ticks {
+        if c.soma.is_dead() {
+            break;
+        }
+        let mut tap = ledger.tap();
+        let (_signal, action) = c.step(&mut tap);
+        match action {
+            Action::Eat => counts[0] += 1,
+            Action::Rest => counts[1] += 1,
+            Action::Explore => counts[2] += 1,
+        }
+    }
+    let total = counts.iter().sum::<u64>().max(1) as f64;
+    [
+        counts[0] as f64 / total,
+        counts[1] as f64 / total,
+        counts[2] as f64 / total,
+    ]
+}
+
 /// POET（配对开放式开拓者）：环境-解配对协同演化。
 /// 环境不断变难（食物减），解不断变强（能扛更少食物）——开放式演化"永不停歇"的核心机制。
 /// 解的行为多样性由**神经网络行为表征**（`BehaviorArchive`）追踪——多样性在行为空间，非基因空间。
@@ -775,9 +1044,11 @@ mod tests {
         // 亲代有"低效价探索"的危险记忆。
         let mut parent_mind = Mind::new(Goal::Homeostasis);
         parent_mind.remember(Episode {
+            stimulus_id: 0,
             valence: -10.0,
             goal: Goal::Explore,
             action: Action::Explore,
+            next_valence: -10.0,
         });
 
         let conservative = HeritableOrganism::new(genome, parent_mind.clone());
@@ -904,6 +1175,55 @@ mod tests {
             avg < 0.3,
             "在线训练后误差应较低（随机网络约 0.3-0.5），实际 {}",
             avg
+        );
+    }
+
+    /// 方向 7 杀线（双向协同演化 K2）：环境驱动策略改变——同一解在易/难环境下的动作分布
+    /// 显著不同（不是「换种子」的波动，是「换策略」）。动作分布是策略描述子（非结果变量）。
+    #[test]
+    fn coevolution_env_drives_strategy_change() {
+        let genome = Genome::new(1.0, 20.0);
+        // 易环境（食物充裕）→ 多为 Rest（盈余不必吃）。
+        let easy = measure_action_distribution(&genome, 200.0, 300);
+        // 难环境（食物稀缺）→ 多为 Eat（饿要进食）。
+        let hard = measure_action_distribution(&genome, 10.0, 300);
+
+        // 动作分布的距离（Euclidean）。
+        let dist = ((easy[0] - hard[0]).powi(2) + (easy[1] - hard[1]).powi(2) + (easy[2] - hard[2]).powi(2)).sqrt();
+        assert!(
+            dist > 0.2,
+            "易/难环境应驱动不同动作分布（换策略非换种子），距离 {dist}，easy={easy:?} hard={hard:?}"
+        );
+    }
+
+    /// 方向 4 杀线（Baldwin 效应）：学习到的 alaya 慢先验（「盈余探索→危险」）改变存活；
+    /// 消融学习（空 alaya）后存活显著不同——证明终生学习塑造可遗传适应，不是并列的摆设。
+    #[test]
+    fn baldwin_learning_changes_fitness() {
+        use crate::alaya::AlayaVijnana;
+
+        // 学习到的先验：盈余（正效价）探索 → 危险。熏习 2000 次，bias 学成强负。
+        let mut learned = AlayaVijnana::default();
+        for _ in 0..2000 {
+            learned.perfume(&Episode {
+                stimulus_id: 0,
+                valence: 20.0,
+                goal: Goal::Explore,
+                action: Action::Explore,
+                next_valence: -100.0, // 探索致死
+            });
+        }
+
+        let genome = Genome::new(1.0, 20.0);
+        let org_with = HeritableOrganism::new(genome, Mind::new(Goal::Homeostasis).with_alaya(learned));
+        let org_without = HeritableOrganism::new(genome, Mind::new(Goal::Homeostasis)); // 空 alaya
+
+        let f_with = fitness_with_learning(&org_with, 200.0, 300);
+        let f_without = fitness_with_learning(&org_without, 200.0, 300);
+
+        assert_ne!(
+            f_with, f_without,
+            "学习（alaya）应改变存活：with={f_with} without={f_without}"
         );
     }
 }

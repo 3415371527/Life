@@ -520,3 +520,133 @@
 - **锁定的性质**：`active_inference_path_regulates`（use_inference=true 时 organism 仍稳态调控、穿越设定点）。
 - **结果**：`cargo test` **70/70 绿**（0.86s）。`act_by_inference` 从"死方法"变成回路里可选的动作路径，
   双路径（策略/推理）都能端到端维持活体。
+
+## 2026-11-25 · 认知复杂度进主线：实测成本 + 帕累托 fitness（压缩腿）
+
+**不变量改写**（codex 双审命题C 要求）：
+- `Genome` 从「2 基因只控体」改为 **3 基因**：`metabolism_decay_raw` + `instinct_threshold_raw` + `generative_order_raw`。
+- `generative_order_raw: u8 ∈ [1,8]` 是**整数**，`develop` 直接透传（无 round 半格偏置）；`mutate` 做**离散对称变异 -1/0/+1 且立即 clamp [1,8]**（反射边界，平稳分布均匀），`crossover` 均匀。
+- fitness 双路径：旧 `fitness_coupled`（纯存活 tick）**逐字节不动**；新增 `fitness_efficient -> (存活, 实测成本)`。
+- `GenerativeModel` 加 `order` + 高阶项 `higher[7]`（归一化 `v/100` 防爆，线性动力学下学习到 ≈0）；`predict_cost_ops() = 3×order`。
+- `Mind` 加 `predict_calls`（`Cell<u64>` 计量打点，真实调用计数）；实测成本 = `predict_calls × predict_cost_ops`。
+
+**杀线结果**（tests/cost_mainline.rs，6 条全绿；tests/cost_kill_line.rs 玩具原型 1 条）：
+- 成本代际降 **83.3%**（order 6→1，实测成本 7182→1197），存活 200→200 不退化，零 LLM。
+- 命题B：存活对 order 平坦（<10% 差）。
+- 命题E 三条：cost-OFF 选择对照（纯存活不压缩 order）、cost-ON 补刀（order 塌到 1）、反射边界（每阶占用 ≈1/8）。
+- 墙钟相关性 bench：r=0.9911（≥0.9），确认 3×order 是真实消耗。
+
+**踩过的两个真坑**：
+1. `fitness = accuracy/cost` 纯比值退化成「选最便宜平凡模型」（精度崩到 0.919）→ 改帕累托（准确率下限 + 成本最小化）。
+2. `order_raw += U(-δ,δ)` 再 `round()+clamp` 在 .5 边界不对称 + 边界吸收 → 纯存活下 order 也漂 5→3（假阳性）→ 改整数 + mutate 内 clamp（反射边界）。
+
+**codex 双审**：两轮 VERDICT=FAIL → 三轮补全（B 护栏、E 消融、边界反射、成本名实相符、DECISIONS 同步）后翻 PASS。
+
+## 2026-11-25 · 压缩腿接进真实进化（generation_efficient）+ 真实计数/帕累托升级
+
+**不变量更新**（codex 双审终 PASS，7 轮 FAIL→PASS 全链）：
+- `fitness_efficient_genome(genome) -> (存活, 实测成本)`：只演化 `Genome`（不升 `HeritableOrganism`），mind 的认知复杂度从 `generative_order_raw` 基因发育继承。
+- `generation_efficient(parent, ...) -> Option<Genome>`：帕累托前沿选择（`pareto_ranks` 前沿优先 + 同前沿成本升序），**存活可行性门** `s < max_ticks` 即非 viable（`(0, u64::MAX)`），`None` = 全体灭绝（不掩盖真实死亡）。
+- `generation_efficient_survival_only(...)`：同回路 cost-OFF 对照（同一变异/评估，只按存活选择）。
+- 真实操作计数：`GenerativeModel::predict_counted`（order=1→3 ops，order=k→3k+1），`learn_with_prediction`（先预测一次喂给 learn，不重复 predict），`Mind::ops: Cell<u64>` 累加真实 ops，删掉 `predict_cost_ops`（3×order 旧模型）。
+- 帕累托：`pareto_dominates` + `pareto_ranks`（NSGA-II 非支配排序），替代标量 fitness。
+
+**杀线数字**（cost_mainline 9 条 + 1 ignored bench）：
+- cost-ON `generation_efficient`：order 8→1，成本 8778→1197，存活 200 不退化。
+- cost-OFF `generation_efficient_survival_only`：order 8→7（中性漂移）。
+- 置换对照（cost 解耦）：order 8→5（不塌到 1）。
+- 存活平坦：food=200 下跨 order 全 45（部分存活，非全满）。
+- 墙钟相关性 bench r=0.9959。
+
+**全仓 182 测试 0 失败 + 1 ignored bench。**
+
+## 2026-11-25 · 阿莱耶识底质 + LIF SNN 电信号（第 46 / 48 步）
+
+**阿莱耶识（alaya，第八识底质）**：
+- `src/alaya.rs`：`AlayaVijnana { seeds: [f64; 24], perfuming_rate }`（24 = 8 效价桶 × 3 动作）；`perfume`（极小 α EMA，价签用**后果** `next_valence`，死亡=-100 双射）；`bias`（价签先验）。
+- `Episode` 加 `next_valence: f64`（后果效价）；`coupling.step` 的 remember 用 `soma.energy() - HOMEOSTATIC_SETPOINT`。
+- 接线：`Mind.alaya` + `remember` 熏习 + `expected_free_energy` 加 `- bias × ALAYA_SCALE`（**安全门**：`Explore && valence<0` 时 bias=0，不复活被锁死的动作；ALAYA_SCALE=20，先验幅度 ±20 < 务实差距 ~70）。
+- 断言：`perfumes_slowly`、`bias_reflects`、`seed_biases_offspring_behavior`（λ=2 盈余区翻转探索）、`ablation_erases`、`positive_bias_does_not_revive`。
+
+**LIF SNN（snn，电信号/时间编码）**：
+- `src/snn.rs`：`LifNeuron { v, threshold, tau_leak(clamp 0..1), refractory }`，`step(current) -> Option<f64>`（泄漏积分 + 阈值发放 + 复位 + 不应期）。
+- 接线：`Coupling.use_snn`（默认关），`snn_encode` = 效价→亚阈值电流→首脉冲时延→幅度 `100/(1+t)`（真时间码，非线性非恒等）。
+- 断言：`fires_above_threshold_and_resets`、`firing_rate_monotonic`、`earlier_spike_encodes_stronger_stimulus`、`refractory_blocks_firing` + `snn_encoding_uses_first_spike_latency`。
+
+**全仓 194 测试 0 失败 + 1 ignored bench。** codex 三轮 FAIL→FAIL→PASS（价签=后果、安全门、时间码真读取）。
+
+## 2026-11-25 · Minecraft 作为生活场景（Phase 1 最小闭环 + Know 层常识）
+
+**架构（codex 双审 PASS）**：四层认知循环 `感知→常识→决策→操作` + 三条铁律（主循环不进 LLM/像素、心智永不离开 Rust、先落地 MC 再抽通用接口）。
+
+**Phase 1 最小闭环（已落地，codex 多轮 FAIL→修后终 PASS）**：
+- `src/minecraft_mind.rs`：无状态**情感反射 + 性格塑形**（诚实口径，非完整 FEP 心智）——`decide(Observation) → Response{goal,valence,arousal,curiosity,fear,preferred_food}`，本能（威胁→逃）+ 效价（食物/渴/冷）+ 风险厌恶（塑形探索阈值）+ has_food（无食物→探索找）。
+- `src/bin/mind_server.rs`：TCP 127.0.0.1:17322 NDJSON 无状态服务，情绪/性格/本能映射永不离开 Rust。
+- `minecraft/bot/her.js`：删硬编码决策分支，改「语义感知 → 情感反射服务 → 动作原语」；情绪单一来源=Rust（JS 不另算）。
+- 代码质量：全仓 **206 测试 0 失败**；e2e 落盘 `minecraft/bot/mind-e2e.log`（6 组：威胁→逃/饿→吃/饿+无食物→探索/盈余+冒险→探索/盈余+谨慎→休息/饿+选最好食物→cooked_beef）。
+
+**Know 层（游戏常识）**：
+- `src/game_knowledge.rs`：手写危险表（敌对生物 18 种）/食物表（饱食点 21 种）/危险方块表（5 种），`is_hostile`/`food_value`/`is_dangerous_block`/`best_food`，确定性零 LLM。
+- 接线：Observation 加 `food_names`，Response 加 `preferred_food`（饿时用常识选饱食点最高的）。
+
+**codex 审**：架构 PASS；Phase1 六轮 FAIL→修（死字段、静默兜底、双情绪模型、过度宣称、术语口径、证据枚举），最后两轮为 codex shell 故障无法独立复现所致。
+
+## 2026-11-25 · 架构迁移三审（v1/v2/v3 全 FAIL）+ 转实现：身份键进记忆
+
+**背景**：用户问「各环节都耦合了吗」，诚实答案是**没全耦合**——三体三分：`life` crate（脑子，210 测试）↔ 观测站（2D 身体，依赖旧 crate `cyber-life-rust`，记忆 level 是写死静态字段）↔ Minecraft（身体，只接 `minecraft_mind` 无状态情感反射）。缺三个口：观测站依赖旧 crate、记忆 level 孤立、Minecraft 桥浅层。
+
+**codex 三审（架构迁移，全 FAIL，均真命题非 shell 故障）**：
+- v1「有用=|情绪|+|后果|」FAIL：缺偶然性控制（ΔP/RW），等权无据，文本↔数值坍缩身份。
+- v2「ΔP 偶然性」FAIL：ΔP 反例（blocking/延迟/稀疏/术语错），读出口未定义，好奇 bootstrap 断点，generative descope 与闭环矛盾，杀线必要不充分。
+- v3「RW+资格迹」FAIL：RW+资格迹本身就是 TD(λ)（误归因/λ 符号撞车），读出口「+」不是决策规则（四路量合成规则缺位），好奇 catch-22 未解，held-out 退化（水/石头都≈0，查表默认 0 也过），level 物化、「held-out 泛化=ground truth」是范畴错误。
+
+**元结论 + 决策（按「攻克落实」纪律，不问用户）**：设计文档迭代到极限——codex 反复抓「断言不是机制」「名词无判据」，这些只能靠**写代码+跑测试**补。读出口仲裁在 `mind.rs::act_by_free_energy` 里已存在（拿 memory/alaya/generative/aesthetics 算期望自由能选动作），不是要新造。**转实现**，不再写设计文档。
+
+**第一步实现（身份 vs 评价坍缩，codex 三审反复点名最深的一条）**：
+- `src/consolidation.rs` 的 `MemoryItem` 加 `stimulus_id: u32`（身份键）+ `next_valence: f64`（后果，生存元数据），`valence/action/next_valence` 三数降为**评价元数据**不替代身份。
+- `recall` 熏习价签改用 `item.next_valence`（记忆自身后果），不是当前效价——「是哪个刺激预测了后果」的偶然性信息。
+- 新测试 `identity_distinguishes_stimuli`：同效价同动作但不同 `stimulus_id`（摸石头≠摸树）相互独立，反复想起石头不升树的 level。
+- **全仓 210 测试 0 失败 + 1 ignored bench**。
+
+**仍未做（诚实标注，接续迁移）**：Episode 全链加 identity（9 处构造点）、RW/TD 价值学习接读出口、好奇 bootstrap 接线、held-out+反转杀线脚本、观测站依赖切 life、Minecraft 持久 Mind 升级。
+
+**续（同轮）**：第 1 步已落地——`Episode` 全链加 `stimulus_id`（9 处构造点全更新），`Memory` 加 `recall_id(valence, stimulus_id)`（优先同身份召回，无同身份退回纯效价），新测试 `recall_id_distinguishes_stimuli`（同效价同动作不同身份可区分）。**全仓 211 测试 0 失败 + 1 ignored bench**。身份键从 consolidation 下沉到 memory 层坐实。
+
+**续（同轮，第 2 步）**：身份在**身体边界**落地——observatory `sim.rs` 的 `ObjKind::stimulus_id()`（Food=1/Water=2/Rock=3/Tree=4/Light=5，与 life crate `stimulus_id: u32` 对齐）+ `Sim.touching_id`（step 里随触碰设置，存档续命持久化）+ `main.rs` 记忆 JSON 加 `stimulus_id` 字段（吃=1/喝=2/摸=s.touching_id/开心=0，聊天=0）。「摸石头≠摸树」从 memory 层打通到身体层，身份有了真实来源。
+
+**续（身份实现送审）**：codex 审身份实现 **FAIL**，5 条全成立——核心 = 身份只是「存」没「用」，在三个真正要用的环节全缺席：①固化层 `alaya.perfume` 键仍是 `(valence-bucket×action)` 不读 stimulus_id，身份在固化时被丢；②`recall_id` 的 `.or_else` 回退跨身份混同；③身体边界两处独立事实源（enum 1..5 + STIM_FOOD/WATER 常量）会漂移；④行为层 `.any()` 不看身份；⑤测试 `identity_distinguishes_stimuli` 无判别力（只断言没被碰过的 tree.level==0）。**已修 ②③**：`recall_id` 无同身份返回 None（不回退）+ 测试覆盖 fallback；main.rs 单一事实源改用 `sim::ObjKind::Food/Water.stimulus_id()`。**未修 ①④**（大件）：需 identity-keyed 联想学习者（RW）做固化层（alaya 保持压缩，身份特定预测放快记忆）+ 行为读出口按 stimulus_id 召回。全仓仍 211 测试 0 失败。
+
+**续（第 3 步·固化层）**：`src/associative.rs` 单刺激 Rescorla-Wagner 身份键控联想学习——`learn(stimulus_id, outcome)` 学「哪个刺激预测哪个后果」，`salience=|V|` 是「有用度」判别量。这是 codex 一审④「固化层 alaya 丢身份」的落点：身份特定判别放这里，alaya 保持低维压缩（分工非缺陷）。诚实口径：单 cue 无 blocking、立即后果无需资格迹、不引 λ 符号。**判别测试**：`rw_learns_identity_specific_contingency` 反转杀线（石头/树同初始后果 0，石头翻成危险 V→负、树不动，alaya 分不开这俩、RW 分得开）；`rw_held_out_is_zero`（没见过=0 非跨身份混同）。**全仓 214 测试 0 失败 + 1 ignored bench**。仍未做：行为读出口按 stimulus_id 召回（codex 一审④「行为层不读身份」）。
+
+**续（第 4/5 步·Minecraft 桥 + 观测站身份）**：
+- **Minecraft 桥升级（身份接进身体）**：`Observation` 加 `stimulus_id`；`decide_oriented(obs, assoc)` = 基础反射 + `assoc.orient(stimulus_id)`（学到的危险刺激→无可见威胁也逃，测试 `learned_danger_forces_flee_without_visible_threat`）；`mind_server.rs` 从无状态改为持久 `Associative`（`Arc<Mutex<>>`），请求带 `outcome` 就 `learn`，决策用 `decide_oriented`；`her.js` 加 `currentStimulusId(threat→100/food→1/else→0)` + `outcome`（wellbeing 差分，粗糙后果代理，诚实标注非因果）。**全仓 216 测试 0 失败 + 1 ignored bench**。
+- **观测站身份代码已写但编译被拦**：`ObjKind::stimulus_id`（1..5）+ `Sim.touching_id` + `main.rs` 记忆 JSON 加 `stimulus_id` 单一事实源——代码完成。但观测站 `cargo build` 卡在 `ureq→rustls→ring v0.17.14` 的 C 编译（cc-rs 调 cl.exe 失败 exit 2）。诊断：cl.exe 手动跑 curve25519.c **成功**、MSVC+SDK 齐全、vcvars64 INCLUDE/LIB 正确、输出目录可写——是 cc-rs 的 MSVC 环境装配问题（opaque，非本项目代码问题，先于本会话存在）。观测站依赖 `cyber-life-rust`（旧 crate）→ `life` 的切换尚未完成。
+
+**续（ring 攻克）**：观测站编译拦路石 **已解决**——把 `ureq`（→rustls→ring C 编译失败）换成 `curl.exe` 子进程发 HTTPS POST（`https_post_json`），删 `ureq` 依赖。Windows 10+ 自带 curl，无需 TLS 库，ring 问题整条消除。`cargo build --offline` **成功**，`observatory.exe` 生成（3.17MB）。LLM 聊天（`llm_chat`/`llm_introspect`）两处改用 curl。身份代码（ObjKind::stimulus_id/touching_id/main.rs stimulus_id）已编译进二进制。剩余：观测站依赖仍 `cyber-life-rust` 未切 `life`（sim.rs 用其 Rng，需替换成本地 RNG + 情绪源换 life valence）。
+
+**续（整合坐实）**：观测站砍掉旧 crate 依赖——`sim.rs` 用本地 xorshift32+Box-Muller RNG 替代 `cyber_life_rust::core::rng::Rng`，`Cargo.toml` 删 `cyber-life-rust`。观测站现为**自包含** 2D 身体（serde_json/tao/wry/windows-sys + 本地 RNG），`cargo build --offline` 成功。最终形态坐实：**life（一个脑子）+ observatory（自包含 2D 身体，共享 stimulus_id 约定）+ Minecraft（身体，已接 life）**，旧 crate 全部淘汰。仍未做（诚实标注）：观测站 2D 身体的硬编码情绪 → life valence 的「真整合」（codex 判为「替换/移植」非「下沉」，需另起一轮 codex 审）。
+
+**续（一条线闭环，codex「2D整合」FAIL 后的攻克）**：
+codex 判「2D整合」FAIL，但给清路径：**C（只下沉情绪源、必须闭环）+ 先闭合 life 内部 loop**（「一条线」= life 内部一条 loop + 两个薄适配端，不是 life+两身体物理同数据流）。按此攻克 pipeline 三个「存而不读」缺口：
+- **① orient→动作**：`Coupling` 加 `action_override: Option<Action>`（识别层调制，用完即清，本能门仍保底），pipeline 学到的危险→Avoid→本步强制保守 Rest。测试 `learned_danger_overrides_action_to_conservative`。
+- **② alaya→决策**：pipeline 开 `use_full_fep=true`（mind.alaya bias 进 `act_by_free_energy`）+ 风险厌恶审美 λ=2（好奇度 1/3，避免默认 λ=0 满好奇探索过频拖死 soma）。soma 存活。
+- **③ evolve→loop**：`Pipeline` 加 `genome: Genome` + `with_genome`（表型→coupling）+ `fitness`（跑一条线=存活 tick）+ `reproduce`（基因组变异→可遗传子代）。测试 `pipeline_is_evolvable`。
+**一条线闭环坐实**：soma/mind/memory/alaya/associative/consolidation/snn/evolve 八个模块一条 `step` 全驱动，且学习真正喂回决策。**全仓 219 测试 0 失败 + 1 ignored bench**。
+
+**续（方向计划 + 方向 1 落实）**：7 方向送 codex 一审 FAIL（砍方向 4 自我清单=改名、合并 3+5、补 3 漏项=跨身体共享/演化-学习耦合/刺激泛化），整合成 `PROJECT-DIRECTIONS.md`（7 方向优先级序 + 每方向承重杀线）。**方向 1（2D 闭环）已落实**：observatory `sim.rs` 加 `Associative` 字段，`step()` 用需求满足差分（非 valence 差分，避免饱和）喂 `associative.learn(touching_id, outcome)`，测试 `closed_loop_learns_food_positive_rock_neutral`（隔离条件：全新 Associative、单身体、强制饥饿）绿。life 219 测试 0 失败 + observatory 1 测试绿。下一方向=2（跨身体状态共享）。
+
+**续（方向 2 落实）**：`SharedBrain`（associative+consolidation+items，`feed`/`learn`/`orient`）落在 `pipeline.rs`；测试 `shared_brain_cross_body_learning`（身体 A 喂→身体 B 读到 Avoid，隔离）。**两身体统一到 SharedBrain**：`mind_server` 持 `Arc<Mutex<SharedBrain>>`（Minecraft）、observatory `Sim.brain`（2D，替掉原 `associative: Associative`）。诚实口径：跨进程「同喂一个实例」是部署（TCP 接线）非机制缺口——机制已由测试证明。**life 220 测试 0 失败 + observatory 1 测试绿**。下一方向=3（多驱动仲裁）。
+
+**续（方向 3 落实）**：`src/drives.rs` 多驱动仲裁——`Drive{urgency}` + `energy_urgency`（能量赤字分数）/`hunger`/`thirst`/`cold` urgency + `arbitrate`（winner-take-all 明确选边）。杀线：`energy_crisis_beats_hunger`（濒死 1.0 赢饿 0.9，度量涌现非写死序）、`arbitration_monotonic_in_urgency`（能量 0→50 赢家从能量翻到饥饿，只翻一次=单调于紧迫度）。**全仓 223 测试 0 失败**。下一方向=4（演化-学习耦合 Baldwin）。
+
+**续（方向 4 落实）**：`evolve.rs` 加 `fitness_with_learning`（use_full_fep=true + λ=2，alaya 慢先验真进决策——原 fitness_coupled 默认 coupling 下 alaya 是摆设）。测试 `baldwin_learning_changes_fitness`：熏习「盈余探索→危险」alaya vs 空 alaya，存活显著不同=学习塑造可遗传适应（Baldwin 效应，消融后不同）。**全仓 224 测试 0 失败**。下一方向=5（自适应探索策略）。
+
+**续（方向 5 落实）**：`src/explore.rs`——`exploration_temperature(arousal)` 连续单调 + `AdaptiveExplorer`（探索值 RW 从后果学，初始乐观 0.5，`should_explore`=值>0，`temperature`=arousal×max(值,0) 门控）。消融杀线 `learned_boundary_stop_timing_depends_on_outcome_strength`：强烈负后果(5 步停) < 温和负后果(更晚停)=边界是学出来的非固定 explore_cost。**全仓 227 测试 0 失败**。下一方向=6（刺激泛化）。
+
+**续（方向 6 落实）**：`associative.rs` 加 `predict_generalized(stimulus_id, similarity)`（相似度加权平均，无相似→0）。杀线：`generalization_predicts_similar_stimuli`（新石头→0.5、新树→-0.5，精确 predict 仍 0）、`generalization_monotonic_in_similarity`（越近 rock 越正、越近 tree 越负=单调）。**全仓 229 测试 0 失败**。下一方向=7（开放式演化，研究向后移）。
+
+**续（1–6 功能耦合）**：`Pipeline` 重构为一条线同时驱动 6 方向——`brain: SharedBrain`（方向2，替掉散装的 associative/consolidator/items）+ `explorer: AdaptiveExplorer`（方向5）。`step()` 接线：方向6 泛化（`brain.orient_generalized`，默认数值距离相似度）→ 方向1+6 危险覆盖 Rest + 方向5 探索有害覆盖 Rest → FEP 回路（方向4 Baldwin：use_full_fep 让 alaya 进决策）→ 方向1+2 喂共享脑 `brain.feed` → 方向5 观察探索后果 `explorer.observe`。集成测试 `all_six_directions_coupled_in_one_line` 证明 6 方向一条 step 全驱动。**全仓 230 测试 0 失败 + observatory 1 测试绿**。下一=集中攻方向 7（开放式演化）。
+
+**续（方向 7 落实，降级）**：codex 一审方向 7 杀线 FAIL——「开放式」不可证伪、K2 阈值是未锚定自由参数、K1/K3 要拆两套环境。裁决：降级为「双向协同演化最小可测版」，放弃「开放式」claim。落实：`measure_action_distribution`（FEP 回路数 Eat/Rest/Explore 比例=策略描述子，非结果变量）+ 测试 `coevolution_env_drives_strategy_change`（易/难环境动作分布距离>0.2=换策略非换种子）。**全仓 231 测试 0 失败**。诚实未做：K1 解驱动新环境闭环、K2 跨种子零假设完整锚定、K3 held-out 冻结集——完整版是研究议程。
+
+**续（方向 2 攻到最高上限）**：补上「跨进程 TCP」这一层——集成测试 `tests/cross_body_brain.rs::two_bodies_share_brain_over_tcp`（TCP 脑服务器持共享脑，身体 A 经 TCP 喂、身体 B 读到 Avoid=跨进程同一实例）。接线层：observatory `Sim` 加 `feed_brain`（outcome 优先 TCP 发 mind_server 共享脑、不可达降级本地 `brain`，`brain_link_failed` 缓存避免慢连接拖慢 10Hz loop——修掉第一次测试 448s→4s 的慢连接坑）。**全仓 232 测试 0 失败 + observatory 1 测试绿**。

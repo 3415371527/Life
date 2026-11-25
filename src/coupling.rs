@@ -15,7 +15,25 @@
 use crate::ledger::FoodTap;
 use crate::memory::Episode;
 use crate::mind::{Goal, Mind, SomaticSignal, EXPLORE_VALENCE_FLOOR};
+use crate::snn::LifNeuron;
 use crate::soma::{Action, Soma, HOMEOSTATIC_SETPOINT};
+
+/// SNN 体感编码（§4.1）：效价 → 亚阈值电流 → spike train → **首脉冲时延**（时间码）。
+/// 幅度由首脉冲时延决定（越强越早 → 幅度越大），是**非线性**的时间编码，非保号饱和。
+fn snn_encode(valence: f64) -> f64 {
+    let current = valence.abs() / 100.0; // 亚阈值电流（<1），靠累积触发
+    let mut neuron = LifNeuron::new(1.0, 0.0, 0);
+    let latency = (0..100).find(|_| neuron.step(current).is_some());
+    let magnitude = match latency {
+        Some(t) => 100.0 / (1.0 + t as f64), // 首脉冲时延 → 幅度（时间码，非线性）
+        None => 0.0,
+    };
+    if valence >= 0.0 {
+        magnitude
+    } else {
+        -magnitude
+    }
+}
 
 /// 体→脑通路：把代谢状态翻译成体感信号。
 pub trait SomaToMind {
@@ -94,6 +112,11 @@ pub struct Coupling<S: SomaToMind = HomeostaticSense, M: MindToSoma = Homeostati
     /// 感知噪声幅度：organism 感知的是带噪声的体感（0 = 无噪声，精确感知）。
     /// 变分感知（mind.variational）会去噪，体现 FEP"从噪声推断真实状态"。
     pub sense_noise: f64,
+    /// 是否用 SNN 体感编码（§4.1）：效价 → 电流 → spike train → 发放率。默认关（原标量路径）。
+    pub use_snn: bool,
+    /// 动作覆盖（识别层调制）：Some(a) = 本步强制 a（覆盖脑动作，但仍受本能门约束）。
+    /// 供 pipeline 把 `associative.orient`（学到的危险→保守）注入决策。用完即清。
+    pub action_override: Option<Action>,
 }
 
 impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
@@ -109,6 +132,8 @@ impl Default for Coupling<HomeostaticSense, HomeostaticAct> {
             use_full_fep: false,
             metabolism_decay: 1.0,
             sense_noise: 0.0,
+            use_snn: false,
+            action_override: None,
         }
     }
 }
@@ -154,6 +179,10 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
             let noise = self.sense_noise * (self.soma.age() as f64 * 0.7).sin();
             signal.valence += noise;
         }
+        // SNN 体感编码（§4.1）：效价 → 电流 → spike train → 发放率（默认关，原标量路径）。
+        if self.use_snn {
+            signal.valence = snn_encode(signal.valence);
+        }
 
         // 1.5 真反馈：内部目标由体感派生（代谢状态 → 目标，闭环）。
         self.mind.perceive(&signal);
@@ -173,6 +202,10 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
             self.act.act(self.mind.goal(), &signal)
         };
 
+        // 识别层调制：action_override 覆盖脑动作（用完即清）。本能门仍在 metabolize 内强制，
+        // 所以即使被强制 Rest，濒死时仍会被 metabolize 内的本能门拉去吃（生存优先不被识别覆盖）。
+        let brain_action = self.action_override.take().unwrap_or(brain_action);
+
         // 审美塑形探索：探索时，探索能量消耗由审美选择的强度决定（非固定 EXPLORE_COST）。
         if brain_action == Action::Explore {
             let choice = self.mind.choose_explore();
@@ -185,9 +218,11 @@ impl<S: SomaToMind, M: MindToSoma> Coupling<S, M> {
 
         // 4. 记忆：记录本 tick 的经历（供 mind 后续 recall 调制行为）。
         self.mind.remember(Episode {
+            stimulus_id: 0,
             valence: signal.valence,
             goal: self.mind.goal(),
             action: effective,
+            next_valence: self.soma.energy() - HOMEOSTATIC_SETPOINT,
         });
 
         (signal, effective)
@@ -435,5 +470,44 @@ mod tests {
             "完整 FEP 应稳态调控，实际效价 {}",
             valence
         );
+    }
+
+    /// SNN 体感编码接进回路（§4.1）：use_snn=true 时 organism 仍稳态调控（存活 + 能量收敛设定点附近）。
+    #[test]
+    fn snn_encoding_path_regulates() {
+        let mut c = Coupling::new(40.0);
+        c.use_snn = true;
+        let mut ledger = test_funded(10_000.0);
+        for _ in 0..200 {
+            let mut tap = ledger.tap();
+            c.step(&mut tap);
+            if c.soma.is_dead() {
+                break;
+            }
+        }
+        assert!(!c.soma.is_dead(), "SNN 编码应能存活");
+        let valence = c.soma.energy() - HOMEOSTATIC_SETPOINT;
+        assert!(
+            valence.abs() <= 40.0,
+            "SNN 编码应稳态调控，实际效价 {}",
+            valence
+        );
+    }
+
+    /// 时间码：snn_encode 用首脉冲时延（非线性时间码），非保号线性/饱和映射。
+    #[test]
+    fn snn_encoding_uses_first_spike_latency() {
+        // 单调：强刺激（幅度大）→ 编码幅度更大。
+        assert!(snn_encode(80.0) > snn_encode(20.0));
+        // 非线性时间码：编码幅度不是 |valence| 的恒等/线性放缩（80 → 50，非 80）。
+        let strong = snn_encode(80.0);
+        assert!(
+            strong < 80.0,
+            "时间码应非线性（80 饱和到 {strong}，非恒等 80）"
+        );
+        // 零效价 → 零电流 → 无脉冲 → 零幅度。
+        assert_eq!(snn_encode(0.0), 0.0);
+        // 符号保持。
+        assert!(snn_encode(-50.0) < 0.0);
     }
 }

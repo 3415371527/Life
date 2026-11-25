@@ -1,0 +1,706 @@
+// 赛博生命体观测站 · 桌面版（Rust）
+//
+// 1) 内置只读 HTTP 服务（127.0.0.1:随机端口），根目录 = web/
+//    —— 不直接用 file://，因为星云是 iframe 嵌进来的，file:// 下父子会被当跨源。
+// 2) 记忆总线：POST /api/memory 追加一条记忆 → 重写 shiguang/embed.html → 星图长出一颗新星
+// 3) wry + tao 开原生窗口
+
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use serde_json::{json, Value};
+
+struct Mem {
+    live: Vec<Value>,
+    version: u64,
+    base_mtime: Option<std::time::SystemTime>,
+}
+
+fn main() {
+    let mut page = String::from("ds/index.html");
+    let mut root_arg: Option<String> = None;
+    let mut serve_only = false;
+
+    for a in std::env::args().skip(1) {
+        if let Some(v) = a.strip_prefix("--page=") {
+            page = v.to_string();
+        } else if let Some(v) = a.strip_prefix("--root=") {
+            root_arg = Some(v.to_string());
+        } else if a == "--serve-only" {
+            serve_only = true;
+        }
+    }
+
+    let root = match root_arg {
+        Some(p) => PathBuf::from(p),
+        None => {
+            let m = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            m.parent().map(|p| p.to_path_buf()).unwrap_or(m)
+        }
+    };
+
+    let page_file = page.split('?').next().unwrap_or(&page).to_string();
+    if !root.join(&page_file).exists() {
+        eprintln!("找不到页面：{}", root.join(&page).display());
+        std::process::exit(1);
+    }
+
+    // 载入 live 记忆
+    let live_path = root.join("shiguang").join("live-memory.json");
+    let live: Vec<Value> = std::fs::read_to_string(&live_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default();
+
+    let base_mtime = std::fs::metadata(root.join("shiguang").join("记忆.json"))
+        .and_then(|m| m.modified())
+        .ok();
+    let state = Arc::new(Mutex::new(Mem {
+        version: live.len() as u64 + 1,
+        live,
+        base_mtime,
+    }));
+
+    /* 记忆文件改动监视：接入新记忆后，星图自动按新数据重排 */
+    {
+        let root_w = root.clone();
+        let state_w = Arc::clone(&state);
+        thread::spawn(move || loop {
+            thread::sleep(std::time::Duration::from_secs(2));
+            let p = root_w.join("shiguang").join("记忆.json");
+            let m = std::fs::metadata(&p).and_then(|x| x.modified()).ok();
+            let changed = {
+                let st = state_w.lock().unwrap();
+                st.base_mtime != m
+            };
+            if !changed {
+                continue;
+            }
+            let live = {
+                let mut st = state_w.lock().unwrap();
+                st.base_mtime = m;
+                st.live.clone()
+            };
+            match rebuild_embed(&root_w, &live) {
+                Ok(()) => {
+                    let mut st = state_w.lock().unwrap();
+                    st.version += 1;
+                    println!("[observatory] 记忆.json 变了 → 星图已重排（v{}）", st.version);
+                }
+                Err(e) => eprintln!("[observatory] 重排失败: {e}"),
+            }
+        });
+    }
+
+    // 启动时先重建一次，保证 embed 里有 live 里的所有记忆
+    {
+        let l = state.lock().unwrap().live.clone();
+        if let Err(e) = rebuild_embed(&root, &l) {
+            eprintln!("[observatory] rebuild embed failed: {e}");
+        } else {
+            println!("[observatory] maps rebuilt (index + embed) with {} live memories", l.len());
+        }
+    }
+
+    let port = start_server(root.clone(), Arc::clone(&state));
+    let url = format!("http://127.0.0.1:{}/{}", port, page);
+    println!("[observatory] http://127.0.0.1:{}/  root={}", port, root.display());
+    println!("[observatory] open {}", url);
+
+    if serve_only {
+        loop {
+            thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
+
+    open_window(&url);
+}
+
+/* ============================== 窗口 ============================== */
+
+fn open_window(url: &str) {
+    use tao::dpi::{LogicalPosition, LogicalSize, Position};
+    use tao::event::{Event, WindowEvent};
+    use tao::event_loop::{ControlFlow, EventLoopBuilder};
+    use tao::window::WindowBuilder;
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+
+    /* ---------- 记住上次的位置和大小 ---------- */
+    let (pos, size) = load_geom();
+    let mut wb = WindowBuilder::new()
+        .with_title("赛博生命体观测站 · LIVING WINDOW")
+        .with_min_inner_size(LogicalSize::new(1100.0, 720.0));
+    match size {
+        Some((w, h)) => { wb = wb.with_inner_size(LogicalSize::new(w, h)); }
+        None => { wb = wb.with_inner_size(LogicalSize::new(1500.0, 940.0)); }
+    }
+    if let Some((x, y)) = pos {
+        wb = wb.with_position(Position::Logical(LogicalPosition::new(x, y)));
+    }
+    let window = wb.build(&event_loop).expect("创建窗口失败");
+
+    let _webview = wry::WebViewBuilder::new()
+        .with_url(url)
+        .with_background_color((4, 7, 13, 255))
+        .with_devtools(cfg!(debug_assertions))
+        .build(&window)
+        .expect("创建 WebView 失败（需要 WebView2 运行时）");
+
+    /* ---------- 全局热键：Ctrl+Alt+L 显示/隐藏 ---------- */
+    let proxy = event_loop.create_proxy();
+    match spawn_hotkey(proxy) {
+        Some(k) => println!("[observatory] 热键已注册：{k}  显示 / 隐藏"),
+        None => eprintln!("[observatory] 四组热键都被占用，未注册"),
+    }
+
+    let mut focused = true;
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event, .. } => match event {
+                WindowEvent::CloseRequested => {
+                    save_geom(&window);
+                    *control_flow = ControlFlow::Exit;
+                }
+                WindowEvent::Focused(b) => focused = b,
+                _ => {}
+            },
+            Event::UserEvent(UserEvent::Toggle) => {
+                if !window.is_visible() {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                } else if !focused {
+                    window.set_focus();
+                } else {
+                    window.set_visible(false);
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum UserEvent {
+    Toggle,
+}
+
+/* ---------- 热键线程：自带消息循环，按顺序试几组组合 ---------- */
+fn spawn_hotkey(proxy: tao::event_loop::EventLoopProxy<UserEvent>) -> Option<&'static str> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_L, VK_O,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+
+    // (修饰键, 主键, 说明)
+    let combos: [(u32, u32, &'static str); 4] = [
+        ((MOD_CONTROL | MOD_ALT) as u32, VK_L as u32, "Ctrl+Alt+L"),
+        ((MOD_CONTROL | MOD_SHIFT) as u32, VK_L as u32, "Ctrl+Shift+L"),
+        ((MOD_ALT | MOD_SHIFT) as u32, VK_L as u32, "Alt+Shift+L"),
+        ((MOD_CONTROL | MOD_ALT) as u32, VK_O as u32, "Ctrl+Alt+O"),
+    ];
+
+    let (tx, rx) = std::sync::mpsc::channel::<Option<&'static str>>();
+
+    std::thread::spawn(move || unsafe {
+        let mut picked: Option<(i32, &'static str)> = None;
+        for (i, (mods, vk, name)) in combos.iter().enumerate() {
+            let id = 0xA17 + i as i32;
+            let r = RegisterHotKey(
+                std::ptr::null_mut(),
+                id,
+                mods | MOD_NOREPEAT as u32,
+                *vk,
+            );
+            if r != 0 {
+                picked = Some((id, name));
+                break;
+            }
+        }
+
+        let _ = tx.send(picked.map(|(_, n)| n));
+        let Some((id, _)) = picked else { return };
+
+        let mut msg: MSG = std::mem::zeroed();
+        loop {
+            let g = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
+            if g <= 0 {
+                break;
+            }
+            if msg.message == WM_HOTKEY && msg.wParam == id as usize {
+                let _ = proxy.send_event(UserEvent::Toggle);
+            }
+        }
+    });
+
+    rx.recv_timeout(std::time::Duration::from_millis(1500))
+        .ok()
+        .flatten()
+}
+
+/* ---------- 窗口几何持久化 ---------- */
+fn geom_path() -> PathBuf {
+    let base = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let dir = base.join("observatory");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("window.json")
+}
+
+fn load_geom() -> (Option<(f64, f64)>, Option<(f64, f64)>) {
+    let Ok(s) = std::fs::read_to_string(geom_path()) else {
+        return (None, None);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&s) else {
+        return (None, None);
+    };
+    let num = |k: &str| v.get(k).and_then(|x| x.as_f64());
+    let pos = match (num("x"), num("y")) {
+        (Some(x), Some(y)) => Some((x, y)),
+        _ => None,
+    };
+    let size = match (num("w"), num("h")) {
+        (Some(w), Some(h)) if w >= 1100.0 && h >= 720.0 => Some((w, h)),
+        _ => None,
+    };
+    (pos, size)
+}
+
+fn save_geom(window: &tao::window::Window) {
+    use tao::dpi::PhysicalSize;
+    let pos = window.outer_position().ok();
+    let sz: PhysicalSize<u32> = window.inner_size();
+    let scale = window.scale_factor();
+    if let Some(p) = pos {
+        let v = json!({
+            "x": p.x as f64 / scale,
+            "y": p.y as f64 / scale,
+            "w": sz.width as f64 / scale,
+            "h": sz.height as f64 / scale
+        });
+        let _ = std::fs::write(geom_path(), v.to_string());
+    }
+}
+
+/* ============================== 记忆重建 ============================== */
+
+/* 只保留滚轮缩放：在 window 捕获阶段掐掉落在画布上的指针事件，
+   这样拖拽 / 悬停提亮 / 点星出面板全部失效，而 重播·竖屏·全屏·♥ 按钮照常工作 */
+const INTERACT_LOCK: &str = r#"
+<script>
+(function(){
+  var BLOCK = ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick'];
+  function guard(e){
+    var c = document.getElementById('c');
+    if (c && e.target === c) e.stopPropagation();
+  }
+  BLOCK.forEach(function(t){ window.addEventListener(t, guard, true); });
+})();
+</script>
+"#;
+
+const INJECT: &str = r#"
+<style>
+  html,body{background:#000!important}
+  #stat,#hint,#tools{display:none!important}
+  #panel{z-index:9999}
+  #c{cursor:default}
+</style>
+<script>
+  document.addEventListener('DOMContentLoaded', function(){
+    document.body.classList.add('no-ui');
+  });
+</script>
+"#;
+
+fn shrink_particles(s: String) -> String {
+    // 只改 for 循环上界，别碰别的数字
+    let pairs = [(15000usize, 7200usize), (5200, 2600), (3200, 1500), (1500, 800), (320, 180)];
+    let mut out = s;
+    for (from, to) in pairs {
+        out = out.replace(
+            &format!("for (let i = 0; i < {from}; i++)"),
+            &format!("for (let i = 0; i < {to}; i++)"),
+        );
+    }
+    out
+}
+
+fn rebuild_embed(root: &Path, live: &[Value]) -> Result<(), String> {
+    let dir = root.join("shiguang");
+    let base_path = dir.join("记忆.json");
+    let tpl_path = dir.join("模板.html");
+    let embed_path = dir.join("embed.html");
+    let full_path = dir.join("index.html");
+
+    let base: Value = serde_json::from_str(
+        &std::fs::read_to_string(&base_path).map_err(|e| format!("读 记忆.json: {e}"))?,
+    )
+    .map_err(|e| format!("解析 记忆.json: {e}"))?;
+
+    let tpl = std::fs::read_to_string(&tpl_path).map_err(|e| format!("读 模板.html: {e}"))?;
+
+    let mut mems = base
+        .get("memories")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    mems.extend(live.iter().cloned());
+
+    let payload = json!({
+        "self": base.get("self").cloned().unwrap_or(json!("大肥鱼")),
+        "user": base.get("user").cloned().unwrap_or(json!("她")),
+        "generatedAt": now_iso(),
+        "memories": mems,
+        "traces": []
+    });
+
+    let json_s = serde_json::to_string(&payload)
+        .map_err(|e| e.to_string())?
+        .replace('<', "\\u003c");
+
+    let filled = tpl.replace("/*__DATA__*/ null", &json_s);
+
+    /* 1) 正版页面（纯净模式用）：全量互动，不加锁 */
+    std::fs::write(&full_path, &filled).map_err(|e| format!("写 index.html: {e}"))?;
+
+    /* 2) 背景版（常态下垫在后面的那张）：去壳 + 粒子减半 + 只留滚轮缩放 */
+    let mut bg = shrink_particles(filled);
+    bg = bg.replace("</body>", &format!("{INJECT}</body>"));
+    bg = bg.replace("</body>", &format!("{INTERACT_LOCK}</body>"));
+    std::fs::write(&embed_path, bg).map_err(|e| format!("写 embed.html: {e}"))?;
+
+    Ok(())
+}
+
+fn now_iso() -> String {
+    // 不引 chrono，用系统时间凑一个够用的 ISO 串
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!("{secs}")
+}
+
+/* ============================== 静态服务 ============================== */
+
+fn start_server(root: PathBuf, state: Arc<Mutex<Mem>>) -> u16 {
+    // 固定端口：origin 稳定，localStorage（♥ 收藏 / 开关设置）才能跨次启动留住
+    let listener = TcpListener::bind("127.0.0.1:17321")
+        .or_else(|_| TcpListener::bind("127.0.0.1:0"))
+        .expect("绑定端口失败");
+    let port = listener.local_addr().unwrap().port();
+    let root = Arc::new(root);
+
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let root = Arc::clone(&root);
+            let state = Arc::clone(&state);
+            thread::spawn(move || {
+                let _ = handle(stream, &root, &state);
+            });
+        }
+    });
+
+    port
+}
+
+fn handle(mut s: TcpStream, root: &Path, state: &Arc<Mutex<Mem>>) -> std::io::Result<()> {
+    let mut reader = BufReader::new(s.try_clone()?);
+
+    let mut line = String::new();
+    if reader.read_line(&mut line)? == 0 {
+        return Ok(());
+    }
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let raw_path = parts.next().unwrap_or("/").to_string();
+
+    let mut range_hdr: Option<String> = None;
+    let mut content_len: usize = 0;
+    loop {
+        let mut h = String::new();
+        if reader.read_line(&mut h)? == 0 {
+            break;
+        }
+        if h == "\r\n" || h == "\n" {
+            break;
+        }
+        let low = h.to_ascii_lowercase();
+        if low.starts_with("range:") {
+            range_hdr = h.splitn(2, ':').nth(1).map(|v| v.trim().to_string());
+        } else if low.starts_with("content-length:") {
+            content_len = h
+                .splitn(2, ':')
+                .nth(1)
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0);
+        }
+    }
+
+    let path_only = raw_path.split('?').next().unwrap_or("/").to_string();
+
+    /* ---------------- 记忆总线 ---------------- */
+    if path_only == "/api/memory/version" && method == "GET" {
+        let v = state.lock().unwrap().version;
+        return respond(&mut s, 200, "application/json", json!({"v": v}).to_string().as_bytes(), false);
+    }
+    if path_only == "/api/memory" && method == "POST" {
+        let mut body = vec![0u8; content_len.min(64 * 1024)];
+        reader.read_exact(&mut body)?;
+        let text = String::from_utf8_lossy(&body).to_string();
+
+        let parsed: Value = serde_json::from_str(&text).unwrap_or(json!({}));
+        let t = parsed.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if t.is_empty() {
+            return respond(&mut s, 400, "application/json", b"{\"ok\":false,\"err\":\"empty\"}", false);
+        }
+        let imp = parsed.get("imp").and_then(|v| v.as_f64()).unwrap_or(0.72);
+        let cat = parsed.get("cat").and_then(|v| v.as_str()).unwrap_or("event");
+
+        let entry = json!({
+            "id": format!("live_{}", now_iso()),
+            "text": t,
+            "imp": imp,
+            "at": now_iso(),
+            "cat": cat,
+            "tags": [],
+            "related": [],
+            "key": "live.chat"
+        });
+
+        let (n, v) = {
+            let mut st = state.lock().unwrap();
+            st.live.push(entry.clone());
+            st.version += 1;
+            (st.live.len(), st.version)
+        };
+
+        // 落盘
+        let live_path = root.join("shiguang").join("live-memory.json");
+        let snapshot = state.lock().unwrap().live.clone();
+        if let Ok(js) = serde_json::to_string_pretty(&snapshot) {
+            let _ = std::fs::write(&live_path, js);
+        }
+
+        // 重建 embed（星图多一颗星）
+        let rebuilt = rebuild_embed(root, &snapshot).is_ok();
+
+        let body = json!({"ok": true, "n": n, "v": v, "rebuilt": rebuilt}).to_string();
+        return respond(&mut s, 200, "application/json", body.as_bytes(), false);
+    }
+    if path_only == "/api/memory" && method == "GET" {
+        let st = state.lock().unwrap();
+        let body = serde_json::to_string(&st.live).unwrap_or_else(|_| "[]".into());
+        return respond(&mut s, 200, "application/json", body.as_bytes(), false);
+    }
+    /* 整批替换基础记忆：接入真实记忆库后调这个，星图会按新数据重排 */
+    if path_only == "/api/memory/replace" && method == "POST" {
+        let mut body = vec![0u8; content_len.min(8 * 1024 * 1024)];
+        reader.read_exact(&mut body)?;
+        let txt = String::from_utf8_lossy(&body).to_string();
+
+        let parsed: Value = match serde_json::from_str(&txt) {
+            Ok(v) => v,
+            Err(e) => {
+                let b = format!("{{\"ok\":false,\"err\":\"bad json: {e}\"}}");
+                return respond(&mut s, 400, "application/json", b.as_bytes(), false);
+            }
+        };
+        let mems = parsed
+            .get("memories")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .or_else(|| parsed.as_array().cloned())
+            .unwrap_or_default();
+
+        let base_path = root.join("shiguang").join("记忆.json");
+        let _ = std::fs::copy(&base_path, root.join("shiguang").join("记忆.bak.json"));
+
+        let payload = json!({
+            "self": parsed.get("self").cloned().unwrap_or(json!("大肥鱼")),
+            "user": parsed.get("user").cloned().unwrap_or(json!("她")),
+            "memories": mems,
+            "traces": []
+        });
+        if let Err(e) = std::fs::write(&base_path, serde_json::to_string_pretty(&payload).unwrap_or_default()) {
+            let b = format!("{{\"ok\":false,\"err\":\"write: {e}\"}}");
+            return respond(&mut s, 500, "application/json", b.as_bytes(), false);
+        }
+
+        let live = state.lock().unwrap().live.clone();
+        let rebuilt = rebuild_embed(root, &live).is_ok();
+        let mut st = state.lock().unwrap();
+        st.base_mtime = std::fs::metadata(&base_path).and_then(|m| m.modified()).ok();
+        st.version += 1;
+        let out = json!({"ok": rebuilt, "n": payload["memories"].as_array().map(|a| a.len()).unwrap_or(0), "v": st.version});
+        return respond(&mut s, 200, "application/json", out.to_string().as_bytes(), false);
+    }
+    /* 手动触发一次重排（外部工具直接改了 记忆.json 时可以调） */
+    if path_only == "/api/memory/refresh" && (method == "POST" || method == "GET") {
+        let live = state.lock().unwrap().live.clone();
+        let ok = rebuild_embed(root, &live).is_ok();
+        let mut st = state.lock().unwrap();
+        st.base_mtime = std::fs::metadata(root.join("shiguang").join("记忆.json"))
+            .and_then(|m| m.modified())
+            .ok();
+        st.version += 1;
+        let out = json!({"ok": ok, "v": st.version});
+        return respond(&mut s, 200, "application/json", out.to_string().as_bytes(), false);
+    }
+
+    if method != "GET" && method != "HEAD" {
+        return respond(&mut s, 405, "text/plain", b"method not allowed", false);
+    }
+
+    /* ---------------- 静态文件 ---------------- */
+    let decoded = percent_decode(&path_only);
+    let rel = decoded.trim_start_matches('/');
+
+    let mut file_path = root.join(rel);
+    if file_path.is_dir() {
+        file_path = file_path.join("index.html");
+    }
+
+    let canon_root = match root.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return respond(&mut s, 500, "text/plain", b"root", false),
+    };
+    let canon = match file_path.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return respond(&mut s, 404, "text/plain", b"not found", false),
+    };
+    if !canon.starts_with(&canon_root) {
+        return respond(&mut s, 403, "text/plain", b"forbidden", false);
+    }
+
+    let meta = std::fs::metadata(&canon)?;
+    let len = meta.len();
+    let mime = mime_of(&canon);
+    let head_only = method == "HEAD";
+
+    if let Some(r) = range_hdr {
+        if let Some((a, b)) = parse_range(&r, len) {
+            let n = b - a + 1;
+            let mut f = std::fs::File::open(&canon)?;
+            f.seek(SeekFrom::Start(a))?;
+            let mut buf = vec![0u8; n as usize];
+            f.read_exact(&mut buf)?;
+
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+                mime, n, a, b, len
+            );
+            s.write_all(head.as_bytes())?;
+            if !head_only {
+                s.write_all(&buf)?;
+            }
+            return Ok(());
+        }
+    }
+
+    let mut body = Vec::with_capacity(len as usize);
+    std::fs::File::open(&canon)?.read_to_end(&mut body)?;
+    respond(&mut s, 200, mime, &body, head_only)
+}
+
+fn respond(
+    s: &mut TcpStream,
+    code: u16,
+    mime: &str,
+    body: &[u8],
+    head_only: bool,
+) -> std::io::Result<()> {
+    let reason = match code {
+        200 => "OK",
+        206 => "Partial Content",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        _ => "Error",
+    };
+    let h = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        code, reason, mime, body.len()
+    );
+    s.write_all(h.as_bytes())?;
+    if !head_only {
+        s.write_all(body)?;
+    }
+    Ok(())
+}
+
+fn parse_range(v: &str, len: u64) -> Option<(u64, u64)> {
+    let v = v.trim();
+    let v = v.strip_prefix("bytes=")?;
+    let (a, b) = v.split_once('-')?;
+    let start: u64 = a.trim().parse().ok()?;
+    let end: u64 = if b.trim().is_empty() {
+        len.saturating_sub(1)
+    } else {
+        b.trim().parse().ok()?
+    };
+    if start >= len {
+        return None;
+    }
+    Some((start, end.min(len.saturating_sub(1))))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = (b[i + 1] as char).to_digit(16);
+            let l = (b[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (h, l) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn mime_of(p: &Path) -> &'static str {
+    match p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "jsonc" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "webm" => "video/webm",
+        "mp4" => "video/mp4",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "ico" => "image/x-icon",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}

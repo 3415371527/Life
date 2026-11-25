@@ -1,0 +1,13 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;height:100%;background:#203040}
+.c{position:absolute;width:340px;top:20px}
+.a{left:20px;clip-path:inset(0 50% 0 0)}
+.b{left:380px;background:repeating-conic-gradient(#fff 0 25%,#000 0 50%) 0 0/24px 24px}
+video{width:100%;display:block}
+</style></head><body>
+<div class="c a" style="background:#000"><video id="v1" src="anims/待机呼吸休闲.webm" autoplay muted loop playsinline></video></div>
+<div class="c b"><video id="v2" src="anims/待机呼吸休闲.webm" autoplay muted playsinline></video></div>
+<script>
+setTimeout(()=>{document.title = 'v1 '+document.getElementById('v1').videoWidth+'x'+document.getElementById('v1').videoHeight;},1500);
+</script>
+</body></html>

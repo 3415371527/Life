@@ -10,12 +10,18 @@
 //! 集成进 `Thought`（用学习到的模型替换固定线性外推）待下一步。
 
 /// 生成模型：线性动力学 `next = inertia·current + action_gain·action`。
+/// 可扩展为 `order` 阶多项式（认知复杂度旋钮）：order=1 即原线性模型，
+/// order>1 在归一化效价上叠加高阶项（线性动力学下学习到 ≈0，但成本 ∝ order）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GenerativeModel {
     /// 状态自回归系数（当前效价 → 下一效价的惯性）。
     pub inertia: f64,
     /// 动作效应系数（动作 → 效价变化）。
     pub action_gain: f64,
+    /// 生成模型阶数（1..=8）：认知复杂度旋钮，成本 ∝ order。
+    pub order: u8,
+    /// 高阶项系数 w_2..w_8（对应 v^2..v^8）。线性动力学下学习到 ≈0。
+    pub higher: [f64; 7],
 }
 
 impl GenerativeModel {
@@ -23,12 +29,39 @@ impl GenerativeModel {
         Self {
             inertia,
             action_gain,
+            order: 1,
+            higher: [0.0; 7],
         }
+    }
+
+    /// 设定生成模型阶数（认知复杂度旋钮）。
+    pub fn with_order(mut self, order: u8) -> Self {
+        self.order = order.clamp(1, 8);
+        self
     }
 
     /// 生成预测：给定当前效价 + 动作效应，预测下一效价。
     pub fn predict(&self, current_valence: f64, action_effect: f64) -> f64 {
-        self.inertia * current_valence + self.action_gain * action_effect
+        self.predict_counted(current_valence, action_effect).0
+    }
+
+    /// 实测预测 + 真实操作数（从实际循环逐条计数，非模型公式）。
+    /// order=1 → 3 ops（2 乘 + 1 加）；order=k(≥2) → 3 + 1(除) + 3×(k−1) = 3k+1。
+    pub fn predict_counted(&self, current_valence: f64, action_effect: f64) -> (f64, u64) {
+        let mut ops = 3u64; // inertia*v（乘）+ action_gain*effect（乘）+ 加
+        let mut out = self.inertia * current_valence + self.action_gain * action_effect;
+        if self.order > 1 {
+            ops += 1; // vn = current_valence / 100.0（除）
+            // 归一化防高阶项爆掉（|valence| ≤ 100 → vn ∈ [-1,1]）。
+            let vn = current_valence / 100.0;
+            let mut p = vn;
+            for i in 2..=self.order as usize {
+                p *= vn; // vn^i（乘）
+                out += self.higher[i - 2] * p; // 乘 + 加
+                ops += 3;
+            }
+        }
+        (out, ops)
     }
 
     /// 预测误差：实际 − 预测（预测误差 = 自由能的代理）。
@@ -37,11 +70,34 @@ impl GenerativeModel {
     }
 
     /// 学习（变分推理）：用预测误差做 delta 规则更新（梯度下降，最小化平方误差）。
+    /// 内部会调用 `predict`（用于算预测误差）；计量打点场景请用 `learn_with_prediction` 精确计数。
     pub fn learn(&mut self, current_valence: f64, action_effect: f64, actual_next: f64, lr: f64) {
-        let err = self.prediction_error(current_valence, action_effect, actual_next);
+        let prediction = self.predict(current_valence, action_effect);
+        self.learn_with_prediction(current_valence, action_effect, actual_next, lr, prediction);
+    }
+
+    /// 用【已算好的预测】做 delta 规则学习（避免内部重复 predict，供计量打点精确计数）。
+    pub fn learn_with_prediction(
+        &mut self,
+        current_valence: f64,
+        action_effect: f64,
+        actual_next: f64,
+        lr: f64,
+        prediction: f64,
+    ) {
+        let err = actual_next - prediction;
         // delta 规则更新 + 参数 clamp：防止非平稳序列下发散（inertia 变负导致符号翻转）。
         self.inertia = (self.inertia + lr * err * current_valence).clamp(0.0, 2.0);
         self.action_gain = (self.action_gain + lr * err * action_effect).clamp(0.0, 2.0);
+        // 高阶项学习（归一化 vn，防爆掉；线性动力学下收敛到 ≈0）。
+        if self.order > 1 {
+            let vn = current_valence / 100.0;
+            let mut p = vn;
+            for i in 2..=self.order as usize {
+                p *= vn;
+                self.higher[i - 2] = (self.higher[i - 2] + lr * err * p).clamp(-2.0, 2.0);
+            }
+        }
     }
 }
 

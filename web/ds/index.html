@@ -1,0 +1,4248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>赛博生命体观测站 · Living Window</title>
+<style>
+/* ============================================================
+   色板 §14 —— 全部取自规格，不新增色相
+   ============================================================ */
+:root{
+  --bg0:#050A14; --bg1:#0A1626; --bg2:#0F2438;
+  --bio:#4FA8E0; --ice:#8FE3F0; --whale:#1E5FA8;
+  --meta:#7FE0B0; --amber:#F0B860; --coral:#E8705A;
+  --txt:#DCEBF7; --dim:#7E9BB5;
+  --hair1:#2A4C7D; --hair2:#3E6FA0; --hair3:#6FA8C8; --lace:#EDE6D8;
+  --ink:#0C1A2A;
+  --mono:Consolas,"JetBrains Mono","Courier New",monospace;
+  --sans:"Noto Sans SC","Microsoft YaHei",sans-serif;
+  --ease-life:cubic-bezier(0.22,1,0.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+html{position:fixed;inset:0;width:100%}
+body{
+  background:#000;
+  color:var(--txt);
+  font-family:var(--sans);
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+/* ============ 星云主背景（拾光引擎 · MIT） ============ */
+#nebula-bg{
+  position:fixed; inset:0; width:100%; height:100%;
+  border:0; z-index:0; pointer-events:none;
+  opacity:.92; filter:saturate(.92) brightness(.95);
+}
+#nebula-veil{
+  position:fixed; inset:0; z-index:1; pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 45%,
+    rgba(4,8,16,.30) 0%, rgba(4,8,16,.55) 55%, rgba(3,6,12,.78) 100%);
+}
+/* ============ 宠物框（右下角） ============ */
+#petbox{
+  position:fixed; right:16px; bottom:50px; width:220px; height:268px;
+  z-index:30; overflow:visible; background:none; border:0; box-shadow:none;
+}
+@keyframes petbreathe{0%,100%{opacity:1}50%{opacity:.96}}
+#petbox video{
+  position:absolute; inset:0; width:100%; height:100%;
+  object-fit:cover;            /* 只取画面中段（她在那儿），容器不溢出，也就不会被窗口边切 */
+  object-position:50% 50%;
+  max-width:none;
+}
+body.drawer-open #petbox{
+  bottom:50px; opacity:0; transform:translateY(18px) scale(.92); pointer-events:none;
+}
+#petbox{ transition:bottom .45s var(--ease-life), opacity .3s ease, transform .45s var(--ease-life); }
+#petbox .lbl{
+  position:absolute; left:0; right:0; bottom:7px; text-align:center;
+  font-size:9.5px; letter-spacing:.16em; color:#8FE3F0; opacity:.85;
+  font-family:var(--mono); z-index:3; text-shadow:0 0 8px rgba(0,0,0,.9);
+}
+#petbox .hd{
+  position:absolute; left:0; right:0; top:-2px; height:16px; z-index:3;
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  font-size:8.5px; letter-spacing:.2em; color:#5C7A94; opacity:.75;
+  font-family:var(--mono); text-shadow:0 1px 6px rgba(0,0,0,.9);
+  background:none;
+}
+#petbox .hd span:first-child{display:none}
+#grain{
+  position:fixed; inset:0; pointer-events:none; z-index:90;
+  opacity:.055; mix-blend-mode:screen; background-repeat:repeat;
+}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ============================================================
+   骨架 §3
+   ============================================================ */
+#app{
+  position:relative; height:100vh; width:100%; z-index:2;
+  display:grid;
+  grid-template-rows: var(--r-top,44px) minmax(0,1fr) var(--r-lband,148px) var(--r-drawer,40px);
+  transition:grid-template-rows .35s var(--ease-life);
+}
+/* 钉死行号：否则隐藏上面一行时，下面的块会被自动排版挤进 0px 的行里 */
+#topbar{grid-row:1}
+#main{grid-row:2}
+#lband{grid-row:3}
+#drawer{grid-row:4}
+
+/* ---------- 顶部可复现条 44px ---------- */
+#topbar{
+  display:flex; align-items:center; gap:0;
+  padding:0 22px; font-family:var(--mono); font-size:10.5px;
+  letter-spacing:.11em; color:var(--dim);
+  border-bottom:1px solid rgba(143,227,240,.06);
+  background:linear-gradient(180deg,rgba(10,22,38,.75),rgba(5,10,20,.15));
+  white-space:nowrap; overflow:hidden;
+}
+#topbar .brand{
+  font-family:var(--sans); font-size:12px; letter-spacing:.24em;
+  color:rgba(220,235,247,.82); margin-right:26px;
+}
+#topbar .brand i{font-style:normal;color:var(--ice);opacity:.5;margin:0 8px;letter-spacing:0}
+#topbar .cell{display:flex;align-items:baseline;gap:7px;padding:0 15px;position:relative}
+#topbar .cell+.cell::before{
+  content:""; position:absolute; left:0; top:50%; height:11px; width:1px;
+  transform:translateY(-50%); background:rgba(143,227,240,.13);
+}
+#topbar .k{color:rgba(126,155,181,.62);font-size:9px;letter-spacing:.18em}
+#topbar .v{color:rgba(220,235,247,.9);font-size:11px}
+#topbar .v.ok{color:var(--meta)}
+#topbar .v.warn{color:var(--amber)}
+#topbar .spacer{flex:1}
+#topbar .audit{display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.14em}
+#topbar .stamp{
+  display:inline-block; border:1px solid rgba(127,224,176,.45); color:var(--meta);
+  padding:2px 7px; border-radius:2px; font-size:9px; letter-spacing:.2em;
+  transform:rotate(-1.2deg);
+}
+@keyframes shake{0%,100%{transform:translateX(0) rotate(-1.2deg)}25%{transform:translateX(-2px) rotate(-2deg)}75%{transform:translateX(2px) rotate(0deg)}}
+#topbar .stamp.bad{border-color:rgba(232,112,90,.5);color:var(--coral);animation:shake .4s 1}
+
+/* ---------- 三栏 ---------- */
+#main{
+  display:grid; grid-template-columns: var(--c-left,300px) minmax(0,1fr) var(--c-right,320px);
+  min-height:0; position:relative;
+  transition:grid-template-columns .35s var(--ease-life);
+}
+/* ---------- 边缘开关：原地隐身，不动别人 ---------- */
+body.hide-top #topbar,
+body.hide-lband #lband,
+body.hide-drawer #drawer,
+body.hide-left #left,
+body.hide-right #right{visibility:hidden;opacity:0;pointer-events:none}
+#topbar,#lband,#drawer,#left,#right,#stage{
+  transition:opacity .28s ease;
+}
+/* 各层独立缩放（边缘面板的 − / + 控制） */
+#left{zoom:var(--z-left,1)}
+#right{zoom:var(--z-right,1)}
+#stage{zoom:var(--z-viz,1)}
+#lband{zoom:var(--z-lband,1)}
+#topbar{zoom:var(--z-top,1)}
+#handle,#panel{zoom:var(--z-drawer,1)}
+body.hide-viz #stage{opacity:0 !important;pointer-events:none;transition:opacity .28s ease}
+body.hide-viz #hint{opacity:0}
+/* 星云互动：把指针让给 iframe
+   —— 关键：整屏的 #app 容器本身也要让开，否则它把点击全吃掉 */
+body.nebula-live #app{pointer-events:none}
+body.nebula-live #topbar,
+body.nebula-live #left,
+body.nebula-live #right,
+body.nebula-live #lband,
+body.nebula-live #drawer,
+body.nebula-live #petbox{pointer-events:auto}
+body.nebula-live #nebula-bg{pointer-events:auto}
+body.nebula-live #stage{pointer-events:none}
+body.nebula-live #nebula-veil{opacity:.35;transition:opacity .4s}
+#nebula-veil{transition:opacity .4s}
+
+#edge{position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:60;
+  display:flex;align-items:center}
+#edge .hot{width:12px;height:240px;cursor:pointer}
+#edge .hot::before{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:2px;height:64px;border-radius:2px;
+  background:linear-gradient(180deg,transparent,rgba(143,227,240,.45),transparent);
+  opacity:.45;transition:opacity .3s}
+#edge:hover .hot::before{opacity:1}
+#edge .panel{
+  width:196px;padding:11px 12px;border-radius:0 12px 12px 0;
+  background:rgba(6,12,22,.94);border:1px solid rgba(143,227,240,.18);
+  border-left:0;backdrop-filter:blur(14px);
+  transform:translateX(-110%);transition:transform .3s var(--ease-life);
+  box-shadow:8px 0 30px rgba(0,0,0,.5);
+}
+#edge:hover .panel{transform:translateX(0)}
+#edge .ttl{font-size:8.5px;letter-spacing:.2em;color:#4E6C86;margin-bottom:8px;
+  font-family:var(--mono)}
+#edge .row{display:flex;align-items:center;gap:5px;
+  padding:5px 0;font-size:10.5px;color:#9FB6C8;letter-spacing:.03em;cursor:pointer;
+  user-select:none}
+#edge .row:hover{color:#fff}
+#edge .row .nm{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#edge .zt{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+#edge .zt button{
+  width:15px;height:15px;padding:0;line-height:13px;font-size:11px;
+  border-radius:4px;border:1px solid rgba(143,227,240,.22);
+  background:rgba(143,227,240,.05);color:#9FB6C8;cursor:pointer;
+  font-family:var(--mono)
+}
+#edge .zt button:hover{background:rgba(143,227,240,.18);color:#fff}
+#edge .zv{width:24px;text-align:center;font-size:8.5px;color:#5C7A94;
+  font-family:var(--mono);letter-spacing:0}
+#edge .sw{width:26px;height:13px;border-radius:7px;border:1px solid rgba(143,227,240,.3);
+  position:relative;transition:.22s;flex:0 0 auto}
+#edge .sw::after{content:"";position:absolute;left:2px;top:1.5px;width:8px;height:8px;
+  border-radius:50%;background:#5C7A94;transition:.22s}
+#edge .row.on .sw{background:rgba(143,227,240,.22);border-color:rgba(143,227,240,.65)}
+#edge .row.on .sw::after{left:14px;background:#8FE3F0;box-shadow:0 0 6px rgba(143,227,240,.8)}
+#edge .row.off{opacity:.5}
+#edge .mini{margin-top:9px;padding-top:8px;border-top:1px solid rgba(143,227,240,.10)}
+#edge .mini button{width:100%;padding:5px 0;font-size:10px;letter-spacing:.1em;cursor:pointer;
+  font-family:var(--inherit);color:#BFD9EC;background:rgba(143,227,240,.06);
+  border:1px solid rgba(143,227,240,.18);border-radius:6px}
+#edge .mini button:hover{background:rgba(143,227,240,.15);color:#fff}
+.col{min-height:0; display:flex; flex-direction:column; position:relative; padding:14px 0}
+#left{grid-column:1;align-items:flex-end; padding-right:16px; justify-content:flex-start; gap:9px}#right{grid-column:3;align-items:flex-start; padding-left:16px; gap:9px}
+#left .sectlabel,#right .sectlabel{
+  font-family:var(--mono); font-size:8.5px; letter-spacing:.22em; color:rgba(126,155,181,.45);
+  margin:2px 4px 1px;
+}
+
+/* 中央：四周 15% 纯暗场，让舱体浮起来 */
+#center{grid-column:2;position:relative;min-width:0;min-height:0}
+#stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(100%,1180px);height:min(100%,860px);display:block}
+  /* dsh-pet 动画舞台（叠在舱体正中） */
+  #petwrap{position:absolute;overflow:hidden;border-radius:26px;z-index:3;pointer-events:none}
+  #petwrap video{position:absolute;left:50%;top:50%;width:900px;height:506px;
+    max-width:none;transform:translate(-50%,-50%);
+    filter:drop-shadow(0 10px 22px rgba(0,0,0,.5))}
+#hint{
+  position:absolute; left:50%; top:4px; transform:translateX(-50%);
+  font-family:var(--mono); font-size:9px; letter-spacing:.16em;
+  color:rgba(126,155,181,.38); pointer-events:none; white-space:nowrap;
+  transition:opacity .5s var(--ease-life);
+}
+
+/* ============================================================
+   胶囊 §9 —— 玻璃 + 顶部状态光带 + 火花线
+   ============================================================ */
+.pill{
+  position:relative; width:220px; height:64px; border-radius:32px;
+  background:rgba(255,255,255,.035);
+  -webkit-backdrop-filter:blur(20px) saturate(120%);
+  backdrop-filter:blur(20px) saturate(120%);
+  border:1px solid rgba(143,227,240,.16);
+  display:grid; grid-template-columns:26px 1fr auto; align-items:center;
+  padding:0 14px 0 12px; gap:9px; overflow:hidden;
+  transition:transform .45s var(--ease-life), border-color .6s linear;
+  cursor:default;
+}
+.pill.small{width:168px;height:44px;border-radius:22px;grid-template-columns:20px 1fr auto;padding:0 12px 0 10px}
+.pill:hover{transform:translateY(-2px);border-color:rgba(143,227,240,.28)}
+/* 顶部 1px 状态光带：绿=健康 蓝=活跃 琥珀=高负荷 珊瑚=异常 */
+.pill .band{
+  position:absolute; left:14%; right:14%; top:0; height:1px;
+  background:linear-gradient(90deg,transparent,var(--meta),transparent);
+  opacity:.55; transition:background 1.2s linear,opacity 1.2s linear;
+}
+.pill::after{ /* hover 30° 高光掠过一次 */
+  content:""; position:absolute; top:-40%; left:-60%; width:46px; height:180%;
+  background:linear-gradient(100deg,transparent,rgba(191,227,242,.16),transparent);
+  transform:skewX(-30deg); opacity:0; pointer-events:none;
+}
+.pill:hover::after{animation:sheen .6s var(--ease-life) 1}
+@keyframes sheen{0%{opacity:0;left:-60%}20%{opacity:1}100%{opacity:0;left:130%}}
+.pill .ico{width:24px;height:24px;display:block;opacity:.62}
+.pill.small .ico{width:19px;height:19px;opacity:.55}
+.pill .ico path,.pill .ico circle,.pill .ico rect,.pill .ico line{
+  fill:none;stroke:var(--ice);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;
+}
+.pill .meta{display:flex;flex-direction:column;gap:2px;min-width:0;overflow:hidden}
+.pill .cn{
+  font-size:13px; letter-spacing:.06em; color:rgba(220,235,247,.9);
+  display:flex; align-items:center; gap:6px; white-space:nowrap;
+}
+.pill.small .cn{font-size:12px}
+.pill .cn .tag{ /* 十二节点的方形标号 §2 */
+  font-family:var(--mono); font-size:8px; letter-spacing:0;
+  border:1px solid rgba(143,227,240,.3); color:var(--ice); opacity:.7;
+  width:12px;height:12px;line-height:10px;text-align:center;border-radius:2px;
+  flex:0 0 auto;
+}
+.pill .en{
+  font-family:var(--mono); font-size:8px; letter-spacing:.12em; text-transform:uppercase;
+  color:rgba(126,155,181,.62); white-space:nowrap;
+}
+.pill .valwrap{position:relative;display:flex;flex-direction:column;align-items:flex-end;gap:1px;min-width:52px}
+.pill .num{
+  font-family:var(--mono); font-size:12.5px; color:rgba(220,235,247,.95);
+  letter-spacing:.02em; white-space:nowrap;
+}
+.pill.small .num{font-size:11px}
+.pill .num .u{font-size:8.5px;color:rgba(126,155,181,.7);margin-left:2px}
+.pill .ghost{ /* 旧值 300ms 尾迹 */
+  position:absolute; top:-9px; right:0; font-family:var(--mono); font-size:8.5px;
+  color:rgba(143,227,240,.5); opacity:0; pointer-events:none; transition:opacity .3s linear;
+}
+.pill .spark{position:absolute;left:0;right:0;bottom:0;height:13px;width:100%;opacity:.5}
+.pill .spark polyline{fill:none;stroke:var(--bio);stroke-width:1;vector-effect:non-scaling-stroke}
+.pill .badge{position:absolute;top:7px;right:11px;width:9px;height:9px;opacity:.9}
+.pill.small .badge{top:5px;right:10px;width:8px;height:8px}
+.pill .bdnum{
+  position:absolute;top:5px;right:22px;font-family:var(--mono);font-size:7px;
+  letter-spacing:.06em;color:rgba(126,155,181,.5);
+}
+
+/* ---------- 边级消融台 §9.3 ---------- */
+#ablate{
+  width:220px; margin-top:4px; padding:9px 10px 8px;
+  border:1px solid rgba(143,227,240,.09); border-radius:10px;
+  background:rgba(6,14,26,.55); /* 比背景再暗一点，像控制面板 */
+}
+#ablate .hd{
+  display:flex;justify-content:space-between;align-items:baseline;
+  font-family:var(--mono);font-size:8px;letter-spacing:.16em;color:rgba(126,155,181,.55);
+  margin-bottom:6px;
+}
+#ablate .hd b{color:rgba(143,227,240,.6);font-weight:400}
+.eRow{
+  display:grid;grid-template-columns:16px 1fr 14px;align-items:center;gap:5px;
+  height:17px; cursor:pointer; border-radius:4px; padding:0 2px;
+  transition:background .3s linear;
+}
+.eRow:hover{background:rgba(143,227,240,.045)}
+.eRow .eid{font-family:var(--mono);font-size:8.5px;color:rgba(143,227,240,.55)}
+.eRow .ename{font-family:var(--mono);font-size:8.5px;color:rgba(220,235,247,.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .4s linear}
+.eRow .dot{
+  width:7px;height:7px;border-radius:50%;justify-self:end;
+  background:rgba(143,227,240,.75); box-shadow:0 0 5px rgba(143,227,240,.35);
+  transition:background .4s linear,box-shadow .4s linear,transform .3s var(--ease-life);
+}
+.eRow.cut .ename{color:rgba(126,155,181,.4)}
+.eRow.cut .eid{color:rgba(126,155,181,.35)}
+.eRow.cut .dot{background:transparent;border:1px solid rgba(126,155,181,.55);box-shadow:none}
+.eRow .derr{
+  grid-column:3;font-family:var(--mono);font-size:8px;color:var(--amber);
+  opacity:0;transition:opacity .4s linear;text-align:right;padding-right:1px;
+}
+.eRow.cut .derr{opacity:.85}
+.eRow.cut .dot{grid-row:1}
+#ablate .btns{display:flex;gap:6px;margin-top:7px}
+#ablate button{
+  flex:1;height:19px;border-radius:5px;cursor:pointer;
+  background:rgba(143,227,240,.05);border:1px solid rgba(143,227,240,.14);
+  color:rgba(220,235,247,.66);font-family:var(--mono);font-size:8px;letter-spacing:.1em;
+  transition:background .35s linear,color .35s linear,border-color .35s linear;
+}
+#ablate button:hover{background:rgba(143,227,240,.12);color:var(--ice);border-color:rgba(143,227,240,.3)}
+
+/* ---------- 星图框 §8 ---------- */
+#mapwrap{position:relative;margin-top:2px}
+#starmap{
+  width:340px;height:340px;display:block;border-radius:20px;
+  border:1px solid rgba(143,227,240,.3);
+  box-shadow:inset 0 0 0 6px transparent, 0 0 0 6px transparent;
+  background:rgba(4,10,20,.42);
+  cursor:crosshair;
+}
+#mapwrap.big{
+  transform:scale(1.53); transform-origin:top left; z-index:85;
+  transition:transform .55s var(--ease-life);
+}
+#mapwrap{transition:transform .55s var(--ease-life)}
+#mapwrap .inner{
+  position:absolute; inset:6px; border-radius:15px; border:1px solid rgba(255,255,255,.06);
+  pointer-events:none;
+}
+#mapcap{
+  margin-top:8px;width:340px;font-family:var(--mono);font-size:8px;letter-spacing:.12em;
+  color:rgba(126,155,181,.55);display:flex;justify-content:space-between;
+}
+#mapcap b{color:rgba(240,184,96,.6);font-weight:400}
+
+/* ---------- L 带 §11 ---------- */
+#lband{position:relative;min-height:0}
+#lcanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+/* ---------- 抽屉 §12 ---------- */
+#drawer{position:relative;z-index:20}
+#handle{
+  height:40px;display:flex;align-items:center;justify-content:center;gap:10px;
+  font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:rgba(126,155,181,.6);
+  cursor:pointer;transition:transform .4s var(--ease-life),color .4s linear;
+  background:linear-gradient(0deg,rgba(6,14,26,.9),rgba(6,14,26,.35));
+  border-top:1px solid rgba(143,227,240,.08);
+  user-select:none;
+}
+#handle:hover{transform:translateY(-4px);color:rgba(191,227,242,.9)}
+#handle .caret{transition:transform .5s var(--ease-life);display:inline-block;font-size:8px;opacity:.7}
+#drawer.open #handle .caret{transform:rotate(180deg)}
+#handle .last{opacity:0;transition:opacity .4s linear;font-size:8px}
+#handle:hover .last{opacity:.55}
+#panel{
+  position:fixed;left:0;right:0;bottom:40px;height:440px;
+  background:linear-gradient(180deg,rgba(8,18,32,.97),rgba(5,10,20,.99));
+  border-top:1px solid rgba(143,227,240,.14);
+  transform:translateY(100%);opacity:0;pointer-events:none;
+  transition:transform .5s var(--ease-life),opacity .5s var(--ease-life);
+  display:grid;grid-template-columns:55% 45%;
+}
+#drawer.open #panel{transform:translateY(0);opacity:1;pointer-events:auto}
+#chat{display:flex;flex-direction:column;min-height:0;padding:14px 20px 10px 26px;border-right:1px solid rgba(143,227,240,.06)}
+#chatlog{flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:13px;padding-right:6px}
+#chatlog::-webkit-scrollbar{width:3px}
+#chatlog::-webkit-scrollbar-thumb{background:rgba(143,227,240,.16)}
+.msg{font-size:12.5px;line-height:1.75;letter-spacing:.02em;max-width:88%}
+.msg.her{
+  align-self:flex-start;color:rgba(220,235,247,.9);
+  border-left:2px solid rgba(79,168,224,.55);padding-left:16px;
+}
+.msg.her .who{display:block;font-family:var(--mono);font-size:8px;letter-spacing:.16em;color:rgba(126,155,181,.5);margin-bottom:3px}
+.msg.me{align-self:flex-end;color:rgba(126,155,181,.9);text-align:right;font-size:12px}
+#inputline{display:flex;align-items:center;gap:10px;border-bottom:1px solid rgba(143,227,240,.18);padding:7px 0 6px;margin-top:8px}
+#inputline span{font-family:var(--mono);font-size:9px;color:rgba(79,168,224,.7)}
+#cin{
+  flex:1;background:transparent;border:none;outline:none;color:var(--txt);
+  font-family:var(--sans);font-size:12px;letter-spacing:.02em;
+}
+#cin::placeholder{color:rgba(126,155,181,.25)}
+#chat-clear{flex:none;background:transparent;border:1px solid rgba(143,227,240,.18);color:rgba(126,155,181,.7);font-family:var(--sans);font-size:10px;padding:3px 9px;border-radius:5px;cursor:pointer;letter-spacing:.05em}
+#chat-clear:hover{color:var(--txt);border-color:rgba(143,227,240,.5)}
+#stream{position:relative;display:flex;flex-direction:column;min-height:0;padding:14px 22px 12px 18px}
+#stream .hd{
+  display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:8.5px;
+  letter-spacing:.18em;color:rgba(126,155,181,.5);margin-bottom:8px;
+}
+#spin{width:8px;height:8px;opacity:0;transition:opacity .5s linear}
+#stream .fcurve{width:100%;height:34px;margin-bottom:9px;opacity:.75}
+#thoughts{
+  flex:1;overflow-y:auto;min-height:0;font-size:11.5px;line-height:1.95;
+  color:rgba(160,186,208,.82);letter-spacing:.02em;padding-right:6px;white-space:pre-wrap;
+}
+#thoughts::-webkit-scrollbar{width:3px}
+#thoughts::-webkit-scrollbar-thumb{background:rgba(143,227,240,.14)}
+#thoughts .tagmod{color:rgba(143,227,240,.55);font-family:var(--mono);font-size:9.5px;letter-spacing:.06em}
+#thoughts .ell{color:rgba(126,155,181,.5)}
+
+/* ---------- 响应式 §16 ---------- */
+@media (max-width:1360px){
+  #app{grid-template-rows:44px minmax(0,1fr) 118px 40px}
+  #main{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto}
+  #left,#right{
+    flex-direction:row;align-items:center;gap:9px;overflow-x:auto;overflow-y:hidden;
+    padding:7px 18px;
+  }
+  #left{order:1;border-bottom:1px solid rgba(143,227,240,.05)}
+  #center{order:2;grid-row:2}
+  #right{order:3;border-top:1px solid rgba(143,227,240,.05)}
+  #left .sectlabel,#right .sectlabel,#ablate,#mapwrap,#mapcap{display:none}
+  .pill{flex:0 0 auto;width:168px;height:44px;border-radius:22px}
+  .pill .ico{width:19px;height:19px}
+  .pill .num{font-size:11px}
+}
+@media (max-width:860px){
+  #app{grid-template-rows:40px minmax(0,1fr) 96px 40px}
+  #left,#right{display:none}
+  #main{display:block;position:relative}
+  #center{position:absolute;inset:0}
+  #topbar .cell.opt{display:none}
+  #panel{grid-template-columns:1fr}
+  #stream{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+<iframe id="nebula-bg" src="../shiguang/embed.html?t=11" title="nebula" tabindex="-1"></iframe>
+<div id="nebula-veil"></div>
+
+<!-- 边缘开关：鼠标贴左边就出来 -->
+<div id="edge">
+  <div class="hot"></div>
+  <div class="panel">
+    <div class="ttl">LAYERS · 显示开关</div>
+    <div class="row on" data-k="left"><span class="nm">左栏 · 感知</span><span class="zt"><button data-z="-1">−</button><b class="zv">1.0</b><button data-z="1">+</button></span><i class="sw"></i></div>
+    <div class="row on" data-k="right"><span class="nm">右栏 · 内省</span><span class="zt"><button data-z="-1">−</button><b class="zv">1.0</b><button data-z="1">+</button></span><i class="sw"></i></div>
+    <div class="row on" data-k="viz"><span class="nm">三环 · 岩芯</span><span class="zt"><button data-z="-1">−</button><b class="zv">1.0</b><button data-z="1">+</button></span><i class="sw"></i></div>
+    <div class="row on" data-k="lband"><span class="nm">L 带</span><span class="zt"><button data-z="-1">−</button><b class="zv">1.0</b><button data-z="1">+</button></span><i class="sw"></i></div>
+    <div class="row on" data-k="top"><span class="nm">顶栏</span><span class="zt"><button data-z="-1">−</button><b class="zv">1.0</b><button data-z="1">+</button></span><i class="sw"></i></div>
+    <div class="row on" data-k="drawer"><span class="nm">聊天抽屉</span><span class="zt"><button data-z="-1">−</button><b class="zv">1.0</b><button data-z="1">+</button></span><i class="sw"></i></div>
+    <div class="mini"><button id="nebulaLive">星云互动：关</button></div>
+    <div class="mini" style="border-top:0;padding-top:6px;margin-top:4px"><button id="onlyPet">只看星云和宠物</button></div>
+    <div class="mini" style="border-top:0;padding-top:4px;margin-top:2px"><button id="resetZoom">缩放复位</button></div>
+  </div>
+</div>
+
+<div id="grain"></div>
+<div id="app">
+
+  <!-- ============ 顶部可复现条 ============ -->
+  <header id="topbar">
+    <div class="brand">赛博生命体观测站<i>/</i>LIVING WINDOW</div>
+    <a href="/minecraft/index.html" style="align-self:center;color:#58d8a8;text-decoration:none;font-size:11px;letter-spacing:1px;padding:5px 11px;border:1px solid #1c2c44;border-radius:6px;margin-right:6px;">⛏ Minecraft 身体</a>
+    <a href="/minecraft/live.html" style="align-self:center;color:#6fc3ff;text-decoration:none;font-size:11px;letter-spacing:1px;padding:5px 11px;border:1px solid #1c2c44;border-radius:6px;margin-right:6px;">📡 MC 实况</a>
+    <div class="cell"><span class="k">RUN</span><span class="v" id="tb-run">2026-11-23·A7F3</span></div>
+    <div class="cell opt"><span class="k">SEED</span><span class="v" id="tb-seed">0x1A2B</span></div>
+    <div class="cell"><span class="k">TICK</span><span class="v" id="tb-tick">12,847</span></div>
+    <div class="cell opt"><span class="k">F</span><span class="v" id="tb-F">0.0342</span></div>
+    <div class="cell opt"><span class="k">D</span><span class="v" id="tb-D">0.35</span></div>
+    <div class="cell opt"><span class="k">ENERGY</span><span class="v" id="tb-E">1.28</span></div>
+    <div class="spacer"></div>
+    <div class="audit"><span class="stamp" id="tb-audit">AUDIT ✓</span></div>
+    <div class="cell"><span class="v ok" id="tb-tests">26 TESTS GREEN</span></div>
+  </header>
+
+  <main id="main">
+
+    <!-- ============ 左栏 · 感知侧 ============ -->
+    <aside id="left" class="col">
+      <div class="sectlabel">感知侧 · PERCEPTION → INNER</div>
+
+      <div class="pill" data-k="n01">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 1.8v1.8M12 20.4v1.8M1.8 12h1.8M20.4 12h1.8"/><g class="needle"><path d="M12 12V5.6"/></g><circle cx="12" cy="12" r="1.5"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">①</span>情绪采样</div><div class="en">emotion sampling</div></div>
+        <div class="valwrap"><div class="num" data-v="n01T">0.062</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+        <div class="bdnum">d=.81</div>
+      </div>
+
+      <div class="pill" data-k="n07">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M2 12c2.5-4 5.8-6 10-6s7.5 2 10 6c-2.5 4-5.8 6-10 6S4.5 16 2 12z"/><circle cx="12" cy="12" r="2.6"/><path d="M12 6v-.01"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">⑦</span>感知</div><div class="en">perception</div></div>
+        <div class="valwrap"><div class="num" data-v="fid">0.827</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+        <div class="bdnum">20 sd</div>
+      </div>
+
+      <div class="pill small" data-k="n09">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><rect class="q" x="3.6" y="3.6" width="7.4" height="7.4" rx="1.2"/><rect class="q" x="13" y="3.6" width="7.4" height="7.4" rx="1.2"/><rect class="q" x="3.6" y="13" width="7.4" height="7.4" rx="1.2"/><rect class="q" x="13" y="13" width="7.4" height="7.4" rx="1.2"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">⑨</span>情绪</div><div class="en">emotion</div></div>
+        <div class="valwrap"><div class="num" data-v="val">+0.32</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+      </div>
+
+      <div class="pill small" data-k="n05">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.2l2.2 5.6 5.6 2.2-5.6 2.2L12 18.8l-2.2-5.6L4.2 11l5.6-2.2z"/><path d="M19 16.5l.9 2.1 2.1.9-2.1.9-.9 2.1"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">⑤</span>好奇</div><div class="en">curiosity</div></div>
+        <div class="valwrap"><div class="num" data-v="epi">0.73</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+      </div>
+
+      <!-- 边级消融台 §9.3 -->
+      <div id="ablate">
+        <div class="hd"><span>边级消融台 <b>EDGE ABLATION</b></span><span id="ab-count">7/7</span></div>
+        <div id="erows"></div>
+        <div class="btns"><button id="btn-reset">全部复位</button><button id="btn-rand">随机切一条</button></div>
+      </div>
+    </aside>
+
+    <!-- ============ 中央 ============ -->
+    <section id="center">
+      <canvas id="stage"></canvas>
+      <div id="hint">点击环上的耦合边 · 切断一条闭环 · 她的误差会当场变大</div>
+    </section>
+
+    <!-- ============ 右栏 · 内省侧 ============ -->
+    <aside id="right" class="col">
+      <div class="sectlabel">内省侧 · INNER → SELF</div>
+
+      <div class="pill" data-k="n02">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.5v17M6 5.5h12"/><path d="M6 5.5l-3 5.2h6zM18 5.5l-3 5.2h6z"/><path d="M9 20.5h6"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">②</span>仲裁</div><div class="en">arbitration</div></div>
+        <div class="valwrap"><div class="num" data-v="wS">0.44</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+        <div class="bdnum">WTA</div>
+      </div>
+
+      <div class="pill" data-k="n04">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3.4" y="4" width="17.2" height="16" rx="2.4"/><path d="M3.4 8.6h17.2M8 4V2.4M16 4V2.4"/><path d="M7.4 12.4h5M7.4 16h9"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">④</span>记忆</div><div class="en">memory</div></div>
+        <div class="valwrap"><div class="num" data-v="mem">1284</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+        <div class="bdnum">d=-1.0</div>
+      </div>
+
+      <div class="pill small" data-k="n12">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 19h4v-5H4zM10 19h4v-9h-4zM16 19h4V6h-4z"/><path d="M4 4.5h7"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">⑫</span>自改写</div><div class="en">self-rewrite</div></div>
+        <div class="valwrap"><div class="num" data-v="rw">2.38</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+      </div>
+
+      <div class="pill small" data-k="sig">
+        <div class="band"></div>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 18c2.6 0 3.2-12 5.4-12S11.6 18 14 18s3.4-9 7-9"/><path d="M3 20.6h18"/></svg>
+        <div class="meta"><div class="cn"><span class="tag">σ</span>分布校准</div><div class="en">calibration</div></div>
+        <div class="valwrap"><div class="num" data-v="sigv">0.21</div><div class="ghost"></div></div>
+        <svg class="spark" viewBox="0 0 60 13" preserveAspectRatio="none"><polyline points=""/></svg>
+      </div>
+
+      <div id="mapwrap" style="display:none">
+        <canvas id="starmap"></canvas>
+        <div class="inner"></div>
+      </div>
+      <div id="mapcap" style="display:none"><span id="mapcap-l">LINEAGE 7 · GEN 1,284</span><span id="mapcap-r"><b>ELITE 3</b></span></div>
+    </aside>
+  </main>
+
+  <!-- ============ L 带 ============ -->
+  <section id="lband"><canvas id="lcanvas"></canvas></section>
+
+  <!-- ============ 抽屉 ============ -->
+  <footer id="drawer">
+    <div id="panel">
+      <div id="chat">
+        <div id="chatlog"></div>
+        <div id="inputline"><span>&gt;</span><input id="cin" type="text" autocomplete="off" placeholder="对她说点什么。她会用自己的方式回答。"><button id="chat-clear" title="清空对话历史">清空</button></div>
+      </div>
+      <div id="stream">
+        <div class="hd">
+          <svg id="spin" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.4" fill="none" stroke="#8FE3F0" stroke-width="1" stroke-dasharray="3 6" opacity=".8"/></svg>
+          <span>内省流 · INTROSPECTION STREAM</span>
+        </div>
+        <svg class="fcurve" id="fcurve" viewBox="0 0 300 34" preserveAspectRatio="none"><polyline fill="none" stroke="#4FA8E0" stroke-width="1" stroke-opacity=".55" points=""/></svg>
+        <div id="thoughts"></div>
+      </div>
+    </div>
+    <div id="handle"><span class="caret">▲</span><span>内省流</span><span class="last">上次对话 3 分钟前</span><span class="caret">▲</span></div>
+  </footer>
+
+  <!-- ============ 宠物框（右下角） ============ -->
+  <div id="petbox">
+    <div class="hd"><span>DSH-PET</span><span id="pet-mode">IDLE</span></div>
+    <video id="petv" muted playsinline preload="auto"></video>
+    <div class="lbl" id="petlbl">蓝毛小女仆</div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ============================================================================
+   0 · 工具
+   ============================================================================ */
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const nz = () => Math.random() * 2 - 1;
+const pad = (n, w) => String(n).padStart(w, '0');
+const TYPE = { sans: '"Noto Sans SC","Microsoft YaHei",sans-serif', mono: 'Consolas,"JetBrains Mono",monospace' };
+
+/* 稳定哈希：同一基因组永远落在同一位置（§8.1） */
+function hash32(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0);
+}
+function hashF(s) { return hash32(s) / 0xffffffff; }
+/* 确定性 PRNG：同一个 genome_hash 永远落同一颗星 */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* 颜色 */
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+const C = {
+  bio: '#4FA8E0', ice: '#8FE3F0', whale: '#1E5FA8', meta: '#7FE0B0',
+  amber: '#F0B860', coral: '#E8705A', txt: '#DCEBF7', dim: '#7E9BB5',
+  hair1: '#2A4C7D', hair2: '#3E6FA0', hair3: '#6FA8C8', lace: '#EDE6D8',
+  ink: '#0C1A2A', navy: '#1B3255', skin: '#F6DCCB'
+};
+
+function rr(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+function ell(c, x, y, rx, ry) { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, TAU); }
+/* 沿二次贝塞尔取点（边上的粒子用） */
+function qpt(p0, p1, p2, t) {
+  const it = 1 - t;
+  return [it * it * p0[0] + 2 * it * t * p1[0] + t * t * p2[0],
+          it * it * p0[1] + 2 * it * t * p1[1] + t * t * p2[1]];
+}
+
+/* ============================================================================
+   1 · 状态模型
+   ----------------------------------------------------------------------------
+   没有任何后端。所有数值由一个 100ms 的 tick() 推进，彼此有因果：
+     energy（认知资源，非血量）
+        ├─ E1 → resolution_noise（能量低 → 看变模糊）
+        ├─ E2 → horizon（能量低 → 只剩 Markov 1 步）
+        └─ E3 → explore（能量低 → 变贪婪）
+     resolution_noise + horizon + σ失配 → err（预测误差）
+        ├─ E4 → arousal（意外惊醒）
+        └─ D = tanh(err / err_ref)  ← 相对意外，不是绝对误差
+     arousal ─E5→ temp（采样温度）
+     memory  ─E6→ err（只靠当前感知）
+     valence ─E7→ bias（心情影响下注）
+     err, sigma, mu → accuracy / complexity → F = a + c → E_joule（经 κ 桥）
+   对应后端字段见 SPEC 附录 A：agent.energy / agent.valence / vfe.F / belief.sigma …
+   ============================================================================ */
+const S = {
+  runId: '2026-11-23·A7F3', seed: '0x1A2B', tickN: 12847, auditOk: true, tests: 26,
+  T: 0, /* 内部时钟（秒） */
+
+  energy: 1.28, valence: 0.32, arousal: 0.61,
+  resolution_noise: 0.05, horizon: 3, explore: 0.05, temp: 0.355, bias: 0.032,
+  err: 0.082, errRef: 0.055, D: 0.35,
+  F: 0.0342, accuracy: 0.0210, complexity: 0.0132, Ej: 12.7, kappa: 0.01,
+  mu: 0.18, sigma: 0.21, sigmaStar: 0.20, sigmaTrue: 0.20,
+  memory: 1284, salience: 812.4, decay: -0.017, lastWrite: 3,
+  epistemic: 0.73, maxErr: 0.21, rhoS: 0.91,
+  topP: 0.94, exploreRate: 0.31,
+  s: 0.44, c: 0.73, wS: 1.0, wC: 0.6, winner: 's',
+  rwD: 2.38, rwSign: 17, K: 6, Kmax: 9, noop: 0,
+  balance: 1880, pop: 96, gen: 1284, lineage: 7, elite: 3, neff: 5.2,
+  activeLayer: 4, starving: false, expression: 'approach', family: 'resource', form: 'approach',
+  status: '观察中', statusT: 0, fid: 0.827,
+  /* 疑惑三级形态 */
+  doubtShape: 'none', doubtGap: 40, doubtResolve: 0,
+  /* 思考态（星云接管） */
+  thinking: false, tokenRate: 0, thinkT: 0,
+  /* 记忆召回脉冲 */
+  recallT: 0, rewriteT: 0, fDropT: 0
+};
+
+/* 7 条可切断的耦合边（edges.*） */
+const EDGES = [
+  { id: 'E1', key: 'energy_to_resolution', name: '能量→分辨率', on: true, dErr: 0.014, a: 5, b: 0 },
+  { id: 'E2', key: 'energy_to_depth', name: '能量→视界', on: true, dErr: 0.021, a: 5, b: 2 },
+  { id: 'E3', key: 'energy_to_exploration', name: '能量→探索', on: true, dErr: 0.009, a: 5, b: 4 },
+  { id: 'E4', key: 'error_to_arousal', name: '误差→唤醒', on: true, dErr: 0.017, a: 2, b: 3 },
+  { id: 'E5', key: 'arousal_to_temperature', name: '唤醒→温度', on: true, dErr: 0.006, a: 3, b: 4 },
+  { id: 'E6', key: 'memory_to_prediction', name: '记忆→预测', on: true, dErr: 0.026, a: 1, b: 2 },
+  { id: 'E7', key: 'valence_to_decision', name: '效价→决策', on: true, dErr: 0.011, a: 3, b: 4, twin: true }
+];
+const edgeById = id => EDGES.find(e => e.id === id);
+const cutCount = () => EDGES.filter(e => !e.on).length;
+const totalDErr = () => EDGES.reduce((a, e) => a + (e.on ? 0 : e.dErr), 0);
+
+/* 六节点：感知 / 记忆 / 预测 / 情绪 / 决策 / 代谢 —— 顺时针 */
+const NODES = [
+  { id: 'n7', label: '感知', en: 'PERCEIVE', ang: 210 },
+  { id: 'n4', label: '记忆', en: 'MEMORY', ang: 270 },
+  { id: 'n1', label: '预测', en: 'PREDICT', ang: 330 },
+  { id: 'n9', label: '情绪', en: 'EMOTION', ang: 30 },
+  { id: 'n5', label: '决策', en: 'DECIDE', ang: 90 },
+  { id: 'n6', label: '代谢', en: 'METAB', ang: 150 }
+];
+
+/* P0–P6 七段弧，每段不同语义 */
+const ARCS = [
+  { id: 'P0', name: '库学习', sem: 'search', badge: 'closed', note: '搜索→压缩' },
+  { id: 'P1', name: '预测耦合', sem: 'parallel', badge: 'closed', note: 'auc 0.71' },
+  { id: 'P2', name: '压缩', sem: 'converge', badge: 'closed', note: 'mdl 341' },
+  { id: 'P3', name: '专项化', sem: 'split', badge: 'closed', note: 'exp 7' },
+  { id: 'P4', name: '巩固', sem: 'pulse', badge: 'half', note: 'warm-start' },
+  { id: 'P5', name: '自我改写', sem: 'shift', badge: 'closed', note: 'd 2.38' },
+  { id: 'P6', name: '记忆', sem: 'sealed', badge: 'descope', note: 'SEALED' }
+];
+
+/* 五层岩芯（下→上） */
+const CORE = [
+  { name: '单个体心身耦合', en: 'MIND-BODY', tests: 3 },
+  { name: '预测-代谢生态学', en: 'PRED-ECO', tests: 6 },
+  { name: 'VFE 版', en: 'VFE', tests: 5 },
+  { name: 'VFE 生态学合体', en: 'VFE-ECO', tests: 2 },
+  { name: '六件套闭环', en: 'SIX-LOOP', tests: 2 }
+];
+
+/* 历史缓冲：火花线 60 点 = 最近 60s（§9） */
+const HIST = {};
+['n01T', 'fid', 'val', 'epi', 'wS', 'mem', 'rw', 'sigv', 'F', 'err', 'arousal', 'energy'].forEach(k => {
+  HIST[k] = new Float32Array(60);
+});
+
+/* 星图族谱：96 个体，parent_id 三代连线 */
+const STARS = [];
+function seedLineage() {
+  let prev = [];
+  for (let g = 0; g < 6; g++) {
+    const row = [];
+    const n = g === 0 ? 7 : 20;
+    for (let i = 0; i < n; i++) {
+      const hsh = 'g' + g + '_' + i + '_' + (g * 31 + i * 7);
+      const rnd = mulberry32(hash32(hsh));
+      const st = {
+        id: 'A' + (g * 40 + i), gen: 40 + g * 20 + (i % 5),
+        x: 0.06 + rnd() * 0.88, y: 0.06 + rnd() * 0.88,
+        lin: Math.floor(rnd() * 6),
+        bal: 0.2 + rnd() * 1.7,
+        parent: g === 0 ? null : prev[Math.floor(rnd() * prev.length)],
+        alive: true, elite: false, born: -1, blink: Math.random() * TAU
+      };
+      row.push(st); STARS.push(st);
+    }
+    prev = row;
+  }
+  /* 精英与淘汰：死亡不是删除，是变暗 */
+  STARS.forEach((s, i) => {
+    if (i % 13 === 3) s.elite = true;
+    if (i % 6 === 5) s.alive = false;
+  });
+  STARS[STARS.length - 3].elite = true;
+  STARS[STARS.length - 9].elite = true;
+  STARS[STARS.length - 14].alive = false;
+}
+seedLineage();
+function currentStar() { return STARS.find(s => s.alive && s.elite) || STARS[STARS.length - 4]; }
+
+/* 浮游微粒：60 个自下而上漂移（§5），一次分配，永不逐帧新建 */
+const MOTES = Array.from({ length: 60 }, () => ({
+  x: Math.random(), y: Math.random(), s: 0.4 + Math.random() * 1.2,
+  v: 0.004 + Math.random() * 0.012, ph: Math.random() * TAU, a: 0.15 + Math.random() * 0.45
+}));
+/* 舱内星云噪声点：静态星点 */
+const NBSTARS = Array.from({ length: 54 }, () => ({
+  x: Math.random(), y: Math.random(), r: 0.3 + Math.random() * 1.1, ph: Math.random() * TAU
+}));
+/* 边的粒子池：每条边 3 个，一次分配 */
+EDGES.forEach(e => { e.p = [0, 0, 0].map((_, i) => ({ t: i / 3, sp: 0.06 + Math.random() * 0.1 })); });
+
+/* 事件队列（涟漪、改写、召回…） */
+const EV = { ripples: [], drops: [] };
+function ripple(x, y, r0, col, life) { EV.ripples.push({ x, y, t: 0, r0: r0, col: col, life: life || 900 }); }
+
+/* ============================================================================
+   2 · tick() —— 100ms 一步，全部因果链在这里
+   ============================================================================ */
+let DRAIN = 0;                 /* 手动抽取能量（点岩芯柱） */
+let errorHist = new Float32Array(60).fill(0.055);
+
+function on(id) { return edgeById(id).on; }
+const median = arr => {
+  const a = Array.from(arr).sort((x, y) => x - y);
+  return (a[a.length >> 1] + a[(a.length - 1) >> 1]) / 2;
+};
+
+function tick() {
+  S.T += 0.1;
+  S.tickN++;
+
+  /* ---- 1. 能量：代谢周期 ~84s，谷底真的会归零 ---- */
+  const cyc = 0.5 + 0.5 * Math.sin(S.T * 0.0748 + 1.12);
+  let eTgt = Math.max(0, 1.62 * Math.pow(cyc, 0.75) - 0.12);
+  S.energy += (eTgt - S.energy) * 0.09 + nz() * 0.007;
+  if (DRAIN > 0) S.energy -= 0.055;
+  S.energy = clamp(S.energy, 0, 1.60);
+  S.starving = S.energy <= 0.001;
+  const eN = clamp(S.energy / 1.30, 0, 1);
+
+  /* ---- 2. 能量分发到 4 个旋钮（E1/E2/E3） ---- */
+  S.resolution_noise = on('E1') ? 0.040 + 0.20 * (1 - eN) : 0.500;
+  S.horizon = on('E2') ? clamp(Math.round(1 + 5 * eN), 1, 6) : 1;
+  S.explore = on('E3') ? 0.020 + 0.34 * eN * S.epistemic : 0.020;
+  if (S.starving) { S.resolution_noise = 0.500; S.horizon = 1; S.explore = 0.020; }
+
+  /* ---- 3. 预测误差：噪声 + 视界 + 记忆 + σ失配 ----
+     乘一个 burst：她大部分时候是安静的，偶尔才被"惊到"。
+     没有这个，相对意外会退化成常数（tanh(1)≈0.76），疑惑就永远亮着。 */
+  const sigGap = Math.abs(S.sigma - S.sigmaStar);
+  const burst = 0.55 + 2.30 * Math.pow(Math.max(0, Math.sin(S.T * 0.22 - 1.5)), 5);
+  let errTgt = (0.008
+    + 0.23 * S.resolution_noise
+    + 0.014 * (6 - S.horizon) / 5
+    + 0.24 * sigGap
+    + (on('E6') ? 0 : 0.055)
+    + (on('E2') ? 0 : 0.024)) * burst;
+  errTgt = Math.min(errTgt, 0.26);
+  errTgt += nz() * 0.004;
+  S.err = clamp(lerp(S.err, Math.max(0.004, errTgt), 0.16), 0.003, 0.28);
+
+  errorHist.copyWithin(0, 1);
+  errorHist[59] = S.err;
+  /* err_ref：最近 60 tick 的中位数，带 0.045 下限（避免退化成常数 1） */
+  S.errRef = Math.max(0.045, median(errorHist));
+  const dPrev = S.D;
+  S.D = Math.tanh(S.err / S.errRef);
+
+  /* ---- 4. 唤醒（E4）与温度（E5） ---- */
+  const arTgt = on('E4')
+    ? clamp(0.14 + 0.74 * S.D + 0.10 * Math.abs(S.valence), 0, 1)
+    : clamp(0.14 + 0.06 * Math.sin(S.T * 0.6), 0, 1);
+  S.arousal = clamp(lerp(S.arousal, arTgt, 0.10), 0, 1);
+  S.temp = on('E5')
+    ? 0.05 * (1 + 0.62 * S.arousal - 0.35 * Math.max(0, -S.valence))
+    : 0.05;
+  S.bias = on('E7') ? 0.1 * S.valence : 0.0;
+
+  /* ---- 5. 效价：F 下降 = 好 ---- */
+  const fPrev = S.F;
+  S.valence = clamp(S.valence + nz() * 0.020 - 0.35 * S.err * 0.02 + 0.06 * (0.5 - S.arousal) * 0.2, -1, 1);
+  S.valence = clamp(lerp(S.valence, Math.tanh((0.06 - S.err) * 6) * 0.6, 0.02), -1, 1);
+
+  /* ---- 6. VFE：accuracy + complexity 两本账 ---- */
+  S.sigma = clamp(S.sigma + (S.sigmaStar - S.sigma) * 0.02 + nz() * 0.006, 0.12, 0.34);
+  S.mu = clamp(lerp(S.mu, 0.10 + 0.16 * Math.sin(S.T * 0.11) + 0.05 * S.valence, 0.06) + nz() * 0.004, -0.6, 0.6);
+  S.accuracy = clamp(0.006 + 0.45 * (S.err * S.err) / (S.sigma * S.sigma), 0.003, 0.14);
+  S.complexity = clamp(0.006 + 0.011 * (S.mu * S.mu + 0.012) / (S.sigma * S.sigma) + 0.0007 * (6 - S.horizon), 0.003, 0.14);
+  S.F = S.accuracy + S.complexity;
+  S.Ej = 9.4 + (S.F / S.kappa) * 0.28 * 0.01 * 100 + nz() * 0.05; /* kappa 桥：nat → 焦耳 */
+  S.Ej = clamp(S.Ej, 6, 26);
+
+  /* ---- 7. F 突降事件（外环内收一次） ---- */
+  if (S.F < fPrev - 0.004) { S.fDropT = 1; }
+
+  /* ---- 8. 记忆写入 ---- */
+  S.memory += Math.random() < 0.22 ? 1 : 0;
+  S.salience += 0.28 * eN + nz() * 0.05;
+  S.decay = -0.017 + nz() * 0.0012;
+  S.lastWrite = S.lastWrite >= 12 ? 1 : S.lastWrite + 1;
+
+  /* ---- 9. 校准 ----
+     sigma 向 sigmaStar 收敛，但走路时抖开 */
+  S.sigmaStar = 0.185 + 0.035 * Math.sin(S.T * 0.043);
+  S.fid = clamp(0.36 + 0.44 * eN - 1.2 * S.resolution_noise + 0.05 * Math.sin(S.T * 0.2), 0.18, 0.95);
+  S.epistemic = clamp(0.40 + 0.45 * S.D + 0.12 * Math.sin(S.T * 0.07), 0, 1);
+  S.maxErr = clamp(S.err * 2.4, 0.02, 0.6);
+  S.rhoS = clamp(0.88 + 0.05 * Math.sin(S.T * 0.031), 0.7, 0.97);
+
+  /* ---- 10. 仲裁：s vs c ---- */
+  S.s = clamp(0.30 + 0.45 * (S.valence * 0.5 + 0.5), 0, 1);
+  S.c = clamp(0.35 + 0.5 * S.epistemic, 0, 1);
+  S.wS = 1.0; S.wC = 0.6;
+  S.winner = (S.s * S.wS >= S.c * S.wC) ? 's' : 'c';
+
+  /* ---- 11. 自我改写：每 ~35 tick 一次整体位移一格 ---- */
+  if (S.T - (S._lastRw || 0) > 3.4 + Math.random() * 2.6) {
+    S._lastRw = S.T; S.rwSign++; S.rewriteT = 1; S.K = Math.min(S.Kmax, S.K + (Math.random() < 0.4 ? 1 : 0));
+    S.rwD = clamp(S.rwD + nz() * 0.06, 2.1, 2.6);
+  }
+  S.noop = 0;
+
+  /* ---- 12. 疑惑三级形态 ---- */
+  if (S.D < 0.5) S.doubtShape = 'none';
+  else if (S.D < 0.75) S.doubtShape = 'fog';
+  else if (S.D < 0.90) S.doubtShape = 'ring';
+  else S.doubtShape = 'vortex';
+  if (dPrev >= 0.75 && S.D < 0.5) { S.doubtResolve = 1; S.blinkForced = true; }
+
+  /* ---- 13. 思考态：高误差 / P5 改写 / 对话时星云接管 ---- */
+  const wantThink = S.D > 0.72 || S.rewriteT > 0.5 || S.chatThink > 0;
+  if (wantThink && !S.thinking) { S.thinking = true; S.thinkT = 0; }
+  if (!wantThink && S.thinking) { S.thinking = false; collapseNebula(); }
+  if (S.thinking) {
+    S.thinkT += 0.1;
+    S.tokenRate = clamp(0.35 + 0.9 * Math.abs(Math.sin(S.T * 0.9)) + 0.4 * S.D, 0, 2.0);
+    if (S.thinkT > 1.2 && Math.random() < 0.25) lightNebulaStar();
+  }
+  if (S.chatThink > 0) S.chatThink -= 0.1;
+
+  /* ---- 14. 状态词，每 20–60s 换一次；紧急态（饥饿/疑惑）即时切 ---- */
+  S.statusT += 0.1;
+  const wantStatus = S.starving ? '饥饿' : S.doubtShape !== 'none' ? '疑惑'
+    : S.thinking ? '整合中' : cutCount() > 0 ? '降级中' : '观察中';
+  const urgent = wantStatus === '饥饿' || wantStatus === '疑惑' || S.status === '饥饿' || S.status === '疑惑';
+  if (wantStatus !== S.status && (urgent || S.statusT > (S._statusHold || 20))) {
+    S.status = wantStatus; S.statusT = 0;
+    if (!urgent) S._statusHold = 20 + Math.random() * 40;
+  }
+
+  /* ---- 15. 岩芯层：能量 = 认知深度计 ---- */
+  S.activeLayer = S.starving ? 1 : clamp(Math.ceil(eN * 5), 1, 5);
+
+  /* ---- 16. 族谱推进 ---- */
+  if (Math.random() < 0.06) {
+    const cand = STARS.filter(s => s.alive && !s.elite);
+    if (cand.length > 8 && Math.random() < 0.35) cand[Math.floor(Math.random() * cand.length)].alive = false;
+  }
+
+  /* ---- 17. 历史缓冲 ---- */
+  pushHist('n01T', S.temp); pushHist('fid', S.fid); pushHist('val', (S.valence + 1) / 2);
+  pushHist('epi', S.epistemic); pushHist('wS', S.s * S.wS / Math.max(0.01, S.s * S.wS + S.c * S.wC));
+  pushHist('mem', (S.memory % 1200) / 1200); pushHist('rw', S.rwD / 3);
+  pushHist('sigv', S.sigma); pushHist('F', S.F); pushHist('err', S.err);
+  pushHist('arousal', S.arousal); pushHist('energy', S.energy / 1.6);
+
+  /* ---- 18. 表情：f(对象类, sign(valence), arousal) ---- */
+  updateExpression();
+
+  /* ---- 19. 记忆召回 ---- */
+  if (Math.random() < 0.05) { S.recallT = 1; S.recallIdx = Math.floor(Math.random() * 40); }
+
+  /* ---- 20. 计时器衰减 ---- */
+  if (DRAIN > 0) DRAIN -= 0.1;
+  S.rewriteT = Math.max(0, S.rewriteT - 0.35);
+  S.fDropT = Math.max(0, S.fDropT - 0.35);
+  S.recallT = Math.max(0, S.recallT - 0.35);
+  S.doubtResolve = Math.max(0, S.doubtResolve - 0.3);
+}
+function pushHist(k, v) { const h = HIST[k]; h.copyWithin(0, 1); h[59] = v; }
+
+/* 表情系统 §4.2：对象定响应家族，情绪定家族内形式 */
+const EXPR = {
+  satiety:    { lid: .15, pupil: 1.00, brow: 0,  browIn: 0, mouth: 1,  tilt: 0,  gaze: 0,  lean: 0 },
+  approach:   { lid: 0,   pupil: 1.08, brow: -2, browIn: 0, mouth: 1,  tilt: 1,  gaze: 0,  lean: 3 },
+  aversion:   { lid: .10, pupil: 0.95, brow: 3,  browIn: 1, mouth: -1, tilt: -2, gaze: -8, lean: -1 },
+  fear:       { lid: 0,   pupil: 0.60, brow: 4,  browIn: 3, mouth: -2, tilt: -1, gaze: 0,  lean: -2 },
+  wariness:   { lid: .30, pupil: 0.92, brow: 2,  browIn: 0, mouth: 0,  tilt: 6,  gaze: -10, lean: 0 },
+  alarm:      { lid: -.10,pupil: 0.55, brow: 5,  browIn: 2, mouth: -3, tilt: 0,  gaze: 0,  lean: -3 },
+  probe:      { lid: .05, pupil: 1.00, brow: -4, browIn: 0, mouth: 0,  tilt: 5,  gaze: 4,  lean: 2 },
+  fascination:{ lid: 0,   pupil: 1.12, brow: -3, browIn: 1, mouth: 1,  tilt: 8,  gaze: 3,  lean: 4 },
+  baseline:   { lid: .04, pupil: 1.00, brow: 0,  browIn: 0, mouth: 0,  tilt: 0,  gaze: 0,  lean: 0 }
+};
+const E = Object.assign({}, EXPR.baseline);      /* 当前缓动值 */
+let Efrom = Object.assign({}, EXPR.baseline), Eto = Object.assign({}, EXPR.baseline), Emix = 1, EcrossMs = 240;
+
+function updateExpression() {
+  let fam = 'resource', form = 'approach';
+  if (S.valence >= 0.12) { fam = S.arousal < 0.5 ? 'resource' : (Math.random() < 0.0 ? 'threat' : 'resource'); form = S.arousal > 0.62 ? 'approach' : 'satiety'; }
+  else if (S.valence <= -0.12) { fam = 'threat'; form = S.arousal > 0.62 ? 'alarm' : 'wariness'; }
+  else { fam = S.arousal > 0.7 ? 'threat' : 'resource'; form = S.arousal > 0.7 ? 'fascination' : 'baseline'; }
+  if (S.D > 0.55) { fam = 'threat'; form = S.D > 0.85 ? 'alarm' : 'probe'; }
+  if (S.starving) form = 'aversion';
+  S.family = fam; S.form = form;
+  const target = EXPR[form] || EXPR.baseline;
+  if (target !== Eto) {
+    Efrom = Object.assign({}, E);
+    Eto = target;
+    EcrossMs = (form === 'alarm') ? 80 : (form === 'baseline' ? 1200 : 240);
+    Emix = 0;
+  }
+}
+function stepExpression(dt) {
+  if (Emix < 1) {
+    Emix = Math.min(1, Emix + dt * 1000 / EcrossMs);
+    const k = ease(Emix);
+    for (const key in E) E[key] = lerp(Efrom[key], Eto[key], k);
+  }
+  /* 修饰器：starving 眼睑下垂 20%，去饱和；doubt 眉内侧上提 + 视线扫；integrating 半闭 */
+  E.mods = { starving: S.starving ? 1 : 0, doubt: clamp((S.D - 0.5) * 2, 0, 1), integ: S.thinking ? 1 : 0 };
+}
+
+/* ============================================================================
+   3 · 胶囊渲染（DOM + SVG 火花线）
+   ============================================================================ */
+const pillPrev = {};
+const pillEls = {};
+document.querySelectorAll('.pill').forEach(el => { pillEls[el.dataset.k] = el; });
+
+function pillSpec(k) {
+  switch (k) {
+    case 'n01': return { txt: S.temp.toFixed(3) + '<span class="u">T</span>', v: S.temp, hist: 'n01T', hue: S.temp > 0.4 ? C.amber : C.meta };
+    case 'n07': return { txt: (S.fid * 100).toFixed(1) + '<span class="u">%</span>', v: S.fid, hist: 'fid', hue: S.fid > .7 ? C.meta : C.amber };
+    case 'n09': return { txt: (S.valence >= 0 ? '+' : '') + S.valence.toFixed(2), v: (S.valence + 1) / 2, hist: 'val', hue: S.valence >= 0 ? C.meta : C.coral };
+    case 'n05': return { txt: S.epistemic.toFixed(2), v: S.epistemic, hist: 'epi', hue: C.bio };
+    case 'n02': return { txt: S.winner + ' <span class="u">' + (S.winner === 's' ? 'loc' : 'nov') + '</span>', v: S.s * S.wS / Math.max(.01, S.s * S.wS + S.c * S.wC), hist: 'wS', hue: C.bio };
+    case 'n04': return { txt: S.memory.toLocaleString('en-US'), v: (S.memory % 1200) / 1200, hist: 'mem', hue: C.meta };
+    case 'n12': return { txt: S.rwD.toFixed(2) + '<span class="u">d</span>', v: S.rwD / 3, hist: 'rw', hue: C.bio };
+    case 'sig': return { txt: S.sigma.toFixed(2) + '<span class="u">σ</span>', v: S.sigma / .34, hist: 'sigv', hue: Math.abs(S.sigma - S.sigmaStar) > .03 ? C.coral : C.meta };
+  }
+  return { txt: '—', v: 0, hist: 'F', hue: C.bio };
+}
+
+function drawSpark(poly, histKey, col) {
+  const h = HIST[histKey];
+  let mn = 1e9, mx = -1e9;
+  for (let i = 0; i < 60; i++) { if (h[i] < mn) mn = h[i]; if (h[i] > mx) mx = h[i]; }
+  const rng = Math.max(0.0001, mx - mn);
+  let pts = '';
+  for (let i = 0; i < 60; i++) {
+    const x = i;
+    const y = 12 - ((h[i] - mn) / rng) * 11;
+    pts += x + ',' + y.toFixed(2) + ' ';
+  }
+  poly.setAttribute('points', pts);
+  poly.setAttribute('stroke', col);
+}
+
+/* 诚实徽章 §10：四种形状，全站统一 */
+function badgeSVG(kind) {
+  const S_ = 'width="100%" height="100%" viewBox="0 0 10 10"';
+  if (kind === 'closed') return '<svg ' + S_ + '><circle cx="5" cy="5" r="3.4" fill="#7FE0B0"/></svg>';
+  if (kind === 'half') return '<svg ' + S_ + '><circle cx="5" cy="5" r="3.6" fill="none" stroke="#F0B860" stroke-width="1.5" stroke-dasharray="3.77 1.26" transform="rotate(-110 5 5)"/></svg>';
+  if (kind === 'descope') return '<svg ' + S_ + '><circle cx="5" cy="5" r="3.6" fill="none" stroke="#7E9BB5" stroke-width="1.3"/><line x1="1.2" y1="5" x2="8.8" y2="5" stroke="#7E9BB5" stroke-width="1.3"/></svg>';
+  return '<svg ' + S_ + '><rect x="1.6" y="1.6" width="6.8" height="6.8" rx=".6" fill="none" stroke="#E8705A" stroke-width="1.3"/></svg>';
+}
+const BADGE = { n01: 'closed', n07: 'closed', n09: 'closed', n05: 'half', n02: 'closed', n04: 'descope', n12: 'closed', sig: 'half' };
+const BADGE_NUM = { n01: 'd=.81', n07: '20 sd', n09: 'd=.81', n05: 'ρ_s .91', n02: 'WTA', n04: 'd=-1.0', n12: 'd=2.38', sig: 'MISCAL' };
+Object.keys(BADGE).forEach(k => {
+  const el = pillEls[k]; if (!el) return;
+  const b = document.createElement('div'); b.className = 'badge'; b.innerHTML = badgeSVG(BADGE[k]);
+  el.appendChild(b);
+  let nm = el.querySelector('.bdnum');
+  if (!nm) { nm = document.createElement('div'); nm.className = 'bdnum'; el.appendChild(nm); }
+  nm.textContent = BADGE_NUM[k];
+});
+
+function renderPills() {
+  for (const k in pillEls) {
+    const sp = pillSpec(k), el = pillEls[k];
+    const numEl = el.querySelector('.num');
+    numEl.innerHTML = sp.txt;
+    /* 旧值 300ms 尾迹 */
+    const g = el.querySelector('.ghost');
+    if (pillPrev[k] !== undefined) {
+      const diff = Math.abs(sp.v - pillPrev[k]);
+      if (diff > 0.004) { g.textContent = '\u2039' + sp.v.toFixed(3); g.style.opacity = '.55'; }
+    }
+    pillPrev[k] = sp.v;
+    g.style.opacity = Math.max(0, parseFloat(g.style.opacity || 0) - 0.05) + '';
+    drawSpark(el.querySelector('.spark polyline'), sp.hist, sp.hue);
+    const band = el.querySelector('.band');
+    band.style.background = 'linear-gradient(90deg,transparent,' + sp.hue + ',transparent)';
+  }
+  /* ① 温度旋钮：指针随 T 转 */
+  const nd = pillEls.n01 && pillEls.n01.querySelector('.needle');
+  if (nd) nd.setAttribute('transform', 'rotate(' + (S.temp * 170 - 85).toFixed(1) + ' 12 12)');
+  /* ⑨ 2×2 情绪矩阵：当前格亮（对象 × 价符号） */
+  if (pillEls.n09) {
+    const qs = pillEls.n09.querySelectorAll('.q');
+    const idx = (S.family === 'threat' ? 2 : 0) + (S.valence >= 0 ? 0 : 1);
+    for (let i = 0; i < qs.length; i++) {
+      qs[i].style.fill = i === idx ? 'rgba(143,227,240,.62)' : 'none';
+    }
+  }
+}
+
+/* ============================================================================
+   4 · 边级消融台（左栏）与环上开关共用同一份状态
+   ============================================================================ */
+function buildAblate() {
+  const box = document.getElementById('erows');
+  box.innerHTML = '';
+  EDGES.forEach(e => {
+    const row = document.createElement('div');
+    row.className = 'eRow' + (e.on ? '' : ' cut');
+    row.dataset.e = e.id;
+    row.innerHTML = '<span class="eid">' + e.id + '</span>' +
+      '<span class="ename">' + e.name + '</span>' +
+      '<span class="dot"></span>' +
+      '<span class="derr">+0.' + String(Math.round(e.dErr * 1000)).padStart(3, '0') + '</span>';
+    row.addEventListener('click', () => toggleEdge(e.id));
+    box.appendChild(row);
+  });
+  syncAblate();
+}
+function syncAblate() {
+  document.querySelectorAll('.eRow').forEach(r => {
+    const e = edgeById(r.dataset.e);
+    r.classList.toggle('cut', !e.on);
+  });
+  document.getElementById('ab-count').textContent = (7 - cutCount()) + '/7';
+}
+function toggleEdge(id, silent) {
+  const e = edgeById(id);
+  e.on = !e.on;
+  if (!e.on) {
+    e.cutAt = S.T;
+    if (!silent) ripple(0, 0, 40, C.amber, 700);
+    S.valence = clamp(S.valence - 0.05, -1, 1);
+  } else {
+    S.valence = clamp(S.valence + 0.03, -1, 1);
+  }
+  syncAblate();
+  /* 把这一刀送进真后端：cyber-life-niche 的 Edges 字段 */
+  if (window.LIVE_OK) {
+    try {
+      fetch('/api/edges', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: id, on: e.on })
+      }).catch(() => {});
+    } catch (err) { }
+  }
+}
+function toggleByIdx(i) { toggleEdge(EDGES[i].id); }
+document.getElementById('btn-reset').addEventListener('click', () => {
+  EDGES.forEach(e => e.on = true);
+  syncAblate();
+  if (window.LIVE_OK) EDGES.forEach(e => {
+    fetch('/api/edges', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: e.id, on: true }) }).catch(() => {});
+  });
+});
+document.getElementById('btn-rand').addEventListener('click', () => {
+  const onList = EDGES.filter(e => e.on);
+  if (onList.length) toggleEdge(onList[Math.floor(Math.random() * onList.length)].id);
+});
+buildAblate();
+/* ============================================================================
+   5 · 中央舞台：一块 canvas 画舱体 + 三环 + 岩芯柱 + 对照台
+   （单 context、单绘制序，命中测试也只有一处）
+   ============================================================================ */
+const stage = document.getElementById('stage');
+const sctx = stage.getContext('2d');
+const L = { W: 0, H: 0, dpr: 1, cx: 0, cy: 0, capX: 0, capY: 0, rx1: 0, ry1: 0, rx2: 0, ry2: 0, rx3: 0, ry3: 0, coreX: 0, coreY: 0, coreW: 56, coreH: 420, stripY: 0, stripH: 56, scale: 1 };
+const CW = 480, CH = 520;      /* 生命舱 480×520（§5） */
+const bgCache = document.createElement('canvas');
+const bgX = bgCache.getContext('2d');
+
+function computeLayout() {
+  const W = L.W, H = L.H;
+  L.capX = Math.round((W - CW) / 2 - 12);
+  L.capY = Math.round(Math.max(6, (H - CH) / 2 - 14));
+  L.cx = L.capX + CW / 2;
+  L.cy = L.capY + CH / 2;
+
+  /* 岩芯柱贴舱体右侧 */
+  L.coreX = Math.min(L.capX + CW + 30, W - L.coreW - 10);
+  L.coreY = L.capY + 50;
+
+  /* 对照台压在最下（整条，不遮她的脚） */
+  L.stripH = H > 620 ? 58 : 0;
+  L.stripY = H - L.stripH;
+
+  /* 三环半径：等比 320/400/480，按可用空间收敛（环可以钻到对照台后面） */
+  const rxMax = Math.min(L.cx - 6, W - L.cx - 6);
+  const rySpace = H - L.cy - 3;
+  L.ry1 = clamp(rySpace * 0.80, 262, 336);
+  L.rx1 = Math.min(L.ry1 * 1.08, rxMax);
+  L.rx2 = Math.min(rxMax, L.rx1 * 1.150); L.ry2 = Math.min(rySpace, L.ry1 * 1.150);
+  L.rx3 = Math.min(rxMax, L.rx1 * 1.290); L.ry3 = Math.min(rySpace, L.ry1 * 1.290);
+  rebuildBg();
+}
+
+function resizeStage() {
+  const r = stage.getBoundingClientRect();
+  L.W = Math.max(320, r.width); L.H = Math.max(300, r.height);
+  L.dpr = Math.min(2, window.devicePixelRatio || 1);
+  stage.width = Math.round(L.W * L.dpr);
+  stage.height = Math.round(L.H * L.dpr);
+  sctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  computeLayout();
+}
+
+/* 静态底：两种黑 + 海床刻痕（一次烘焙，不逐帧重画） */
+function rebuildBg() {
+  bgCache.width = Math.round(CW * L.dpr);
+  bgCache.height = Math.round(CH * L.dpr);
+  const c = bgX;
+  c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  c.clearRect(0, 0, CW, CH);
+
+  /* 上半：深空（#0A1526 → #061020） */
+  const gTop = c.createRadialGradient(CW * 0.5, CH * 0.12, 20, CW * 0.5, CH * 0.12, CH * 0.72);
+  gTop.addColorStop(0, 'rgba(12,26,46,.40)');
+  gTop.addColorStop(0.55, 'rgba(8,19,36,.32)');
+  gTop.addColorStop(1, 'rgba(5,16,28,.26)');
+  c.fillStyle = gTop; c.fillRect(0, 0, CW, CH);
+
+  /* 下半：海床（#08131F） */
+  const gBot = c.createLinearGradient(0, CH * 0.5, 0, CH);
+  gBot.addColorStop(0, 'rgba(8,19,31,0)');
+  gBot.addColorStop(0.35, 'rgba(8,19,31,.75)');
+  gBot.addColorStop(1, 'rgba(6,16,26,.45)');
+  c.fillStyle = gBot; c.fillRect(0, CH * 0.5, CW, CH * 0.5);
+
+  /* 海床脊线 */
+  c.beginPath();
+  c.moveTo(0, CH - 26);
+  for (let x = 0; x <= CW; x += 24) {
+    c.lineTo(x, CH - 26 + Math.sin(x * 0.021) * 7 + Math.sin(x * 0.061 + 1.4) * 3);
+  }
+  c.lineTo(CW, CH); c.lineTo(0, CH); c.closePath();
+  c.fillStyle = 'rgba(9,22,36,.85)'; c.fill();
+  c.strokeStyle = 'rgba(143,227,240,.07)'; c.lineWidth = 1; c.stroke();
+
+  /* 40 个极细横向刻痕 */
+  for (let i = 0; i < 40; i++) {
+    const y = CH * 0.56 + i * (CH * 0.44 / 40) + (i % 3) * 0.6;
+    const w = 40 + ((i * 37) % 180);
+    const x = ((i * 91) % (CW - w));
+    c.beginPath();
+    c.moveTo(x, y); c.lineTo(x + w, y);
+    c.strokeStyle = 'rgba(143,227,240,' + (0.028 + (i % 5) * 0.008) + ')';
+    c.lineWidth = 1; c.stroke();
+  }
+  /* 星点（静态那一半） */
+  NBSTARS.forEach(s => {
+    c.beginPath();
+    c.arc(s.x * CW, s.y * CH * 0.48, s.r, 0, TAU);
+    c.fillStyle = 'rgba(191,227,242,' + (0.05 + s.r * 0.09) + ')';
+    c.fill();
+  });
+}
+
+/* ---------------- 舱内星云（慢转，思考态接管 §8.2） ---------------- */
+function drawNebula(c, t, x, y, w, h) {
+  const think = S.thinking ? 1 : 0;
+  const spin = t * (0.0035 + think * 0.020 * (0.3 + S.tokenRate * 0.5)) * (1 + think * 1.5);
+  const dim = S.doubtShape === 'vortex' ? 0.6 : 1;
+  c.save();
+  c.translate(x + w * 0.5, y + h * 0.42);
+  c.rotate(spin * 0.4);
+  const blobs = [
+    { a: 0.0, r: 0.52, col: '79,168,224', o: 0.10 },
+    { a: 2.1, r: 0.40, col: '30,95,168', o: 0.11 },
+    { a: 4.2, r: 0.44, col: '143,227,240', o: 0.055 },
+    { a: 5.3, r: 0.30, col: '127,224,176', o: 0.030 }
+  ];
+  blobs.forEach((b, i) => {
+    const ang = b.a + spin * (1 + i * 0.25);
+    const bx = Math.cos(ang) * w * 0.16;
+    const by = Math.sin(ang) * h * 0.11;
+    const rad = w * b.r * (0.8 + 0.06 * Math.sin(t * 0.3 + i));
+    const g = c.createRadialGradient(bx, by, 0, bx, by, rad);
+    g.addColorStop(0, 'rgba(' + b.col + ',' + (b.o * (0.75 + think * 0.9) * dim) + ')');
+    g.addColorStop(0.5, 'rgba(' + b.col + ',' + (b.o * 0.4 * dim) + ')');
+    g.addColorStop(1, 'rgba(' + b.col + ',0)');
+    c.fillStyle = g;
+    c.fillRect(-w * 0.7, -h * 0.7, w * 1.4, h * 1.4);
+  });
+  c.restore();
+}
+
+/* ---------------- 疑惑形态（舱内小回声） ---------------- */
+function drawDoubtEcho(c, x, y, w, h, t) {
+  if (S.doubtShape === 'none') return;
+  const cx = x + w * 0.5, cy = y + h * 0.30;
+  c.save();
+  if (S.doubtShape === 'fog') {
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, w * 0.34);
+    g.addColorStop(0, 'rgba(79,168,224,.10)');
+    g.addColorStop(1, 'rgba(79,168,224,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(cx, cy, w * 0.34, 0, TAU); c.fill();
+  } else if (S.doubtShape === 'ring') {
+    const r = w * 0.13;
+    const gap = 40 * Math.PI / 180, rot = t * TAU / 8;
+    c.beginPath(); c.arc(cx, cy, r, rot + gap / 2, rot + TAU - gap / 2);
+    c.strokeStyle = 'rgba(143,227,240,.45)'; c.lineWidth = 1; c.stroke();
+  } else {
+    const r = w * 0.10;
+    c.beginPath(); c.arc(cx, cy, r, 0, TAU);
+    c.fillStyle = 'rgba(2,6,12,.9)'; c.fill();
+    c.strokeStyle = 'rgba(143,227,240,.30)'; c.lineWidth = 1; c.stroke();
+    for (let i = 0; i < 3; i++) {
+      const rr2 = r * (1.25 + i * 0.3);
+      c.beginPath(); c.arc(cx, cy, rr2, t * 1.2 + i * 2.1, t * 1.2 + i * 2.1 + 1.9);
+      c.strokeStyle = 'rgba(143,227,240,' + (0.22 - i * 0.06) + ')'; c.stroke();
+    }
+  }
+  c.restore();
+}
+
+/* ---------------- 生命舱 ---------------- */
+function drawCapsule(c, t) {
+  const x = L.capX, y = L.capY;
+  const glowBase = 0.10 + 0.08 * (0.5 + 0.5 * Math.sin(t * TAU / 4));   /* 4s 辉光呼吸 */
+  const glow = glowBase + S.fDropT * 0.10;
+
+  /* 外辉光（只打边缘，不铺满） */
+  c.save();
+  c.shadowColor = 'rgba(79,168,224,' + (glow * 0.9) + ')';
+  c.shadowBlur = 46;
+  rr(c, x, y, CW, CH, 28);
+  c.fillStyle = 'rgba(5,13,24,.18)';
+  c.fill();
+  c.restore();
+
+  /* 舱内内容（裁剪到圆角） */
+  c.save();
+  rr(c, x, y, CW, CH, 28);
+  c.clip();
+
+  c.drawImage(bgCache, 0, 0, bgCache.width, bgCache.height, x, y, CW, CH);
+  drawNebula(c, t, x, y, CW, CH * 0.55);
+  drawDoubtEcho(c, x, y, CW, CH, t);
+
+  /* 水面线：深海与深空的缝合处（随呼吸上下 1px） */
+  const wy = y + CH * 0.515 + Math.sin(t * TAU / 4) * 1.0;
+  const wg = c.createLinearGradient(0, wy - 22, 0, wy + 22);
+  wg.addColorStop(0, 'rgba(143,227,240,0)');
+  wg.addColorStop(0.42, 'rgba(143,227,240,.05)');
+  wg.addColorStop(0.5, 'rgba(143,227,240,.09)');
+  wg.addColorStop(0.58, 'rgba(143,227,240,.04)');
+  wg.addColorStop(1, 'rgba(143,227,240,0)');
+  c.fillStyle = wg; c.fillRect(x, wy - 22, CW, 44);
+  c.beginPath(); c.moveTo(x, wy); c.lineTo(x + CW, wy);
+  c.strokeStyle = 'rgba(143,227,240,.18)'; c.lineWidth = 2; c.stroke();
+
+  /* 浮游微粒：自下而上漂 */
+  for (let i = 0; i < MOTES.length; i++) {
+    const m = MOTES[i];
+    m.y -= m.v * 0.075;
+    if (m.y < -0.02) { m.y = 1.02; m.x = Math.random(); }
+    const px = x + m.x * CW + Math.sin(t * 0.5 + m.ph) * 4;
+    const py = y + m.y * CH;
+    const al = m.a * (0.4 + 0.6 * Math.sin(t * 0.8 + m.ph) * 0.5 + 0.3);
+    c.beginPath(); c.arc(px, py, m.s * 0.9, 0, TAU);
+    c.fillStyle = 'rgba(191,227,242,' + (al * 0.5) + ')'; c.fill();
+  }
+
+  /* 她自己 —— 已换成 dsh-pet 的动画舞台（#petwrap 叠在上面），canvas 不再画人 */
+  // drawCharacter(c, x + CW / 2, y + CH - 44, t);
+
+  /* 底部压暗，让 HUD 可读 */
+  const vg = c.createLinearGradient(0, y + CH - 90, 0, y + CH);
+  vg.addColorStop(0, 'rgba(4,10,18,0)');
+  vg.addColorStop(1, 'rgba(4,10,18,.72)');
+  c.fillStyle = vg; c.fillRect(x, y + CH - 90, CW, 90);
+
+  c.restore();
+
+  /* 双层描边：外 1px 冰青 40%，内 1px 白 8%，间隔 6px */
+  rr(c, x + .5, y + .5, CW - 1, CH - 1, 28);
+  c.strokeStyle = 'rgba(143,227,240,' + (0.28 + glow * 0.5) + ')'; c.lineWidth = 1; c.stroke();
+  rr(c, x + 6.5, y + 6.5, CW - 13, CH - 13, 22);
+  c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1; c.stroke();
+
+  /* 四角 20px 取景标记 */
+  const m = 10, len = 20;
+  c.strokeStyle = 'rgba(143,227,240,.25)'; c.lineWidth = 1;
+  [[x + m, y + m, 1, 1], [x + CW - m, y + m, -1, 1], [x + m, y + CH - m, 1, -1], [x + CW - m, y + CH - m, -1, -1]]
+    .forEach(k => {
+      c.beginPath();
+      c.moveTo(k[0] + len * k[2], k[1]); c.lineTo(k[0], k[1]); c.lineTo(k[0], k[1] + len * k[3]);
+      c.stroke();
+    });
+
+  /* ---- HUD 三处 ---- */
+  c.font = '10px ' + TYPE.mono;
+  const fCol = S.fDropT > 0 ? C.ice : 'rgba(143,227,240,.72)';
+  c.fillStyle = fCol;
+  c.fillText('F ' + S.F.toFixed(4), x + 22, y + 26);
+
+  /* 情绪罗盘 24×24 + 5s 尾迹 */
+  drawCompass(c, x + CW - 36, y + 22, t);
+
+  /* 名字 + 状态词（800ms 淡入淡出） */
+  c.textAlign = 'center';
+  c.font = '10px ' + TYPE.sans;
+  c.fillStyle = 'rgba(220,235,247,.62)';
+  c.fillText('A Y A N E   ·   观 测 体 #7', x + CW / 2, y + CH - 24);
+  c.font = '9.5px ' + TYPE.mono;
+  const stCol = S.starving ? C.coral : S.doubtShape !== 'none' ? C.amber : cutCount() > 0 ? C.amber : 'rgba(143,227,240,.55)';
+  c.fillStyle = stCol;
+  c.fillText('· ' + S.status + ' ·', x + CW / 2, y + CH - 11);
+  c.textAlign = 'left';
+}
+
+function drawCompass(c, x, y, t) {
+  c.save();
+  c.strokeStyle = 'rgba(143,227,240,.22)'; c.lineWidth = 1;
+  c.beginPath(); c.arc(x, y, 11, 0, TAU); c.stroke();
+  c.beginPath(); c.moveTo(x - 11, y); c.lineTo(x + 11, y); c.moveTo(x, y - 11); c.lineTo(x, y + 11);
+  c.strokeStyle = 'rgba(143,227,240,.10)'; c.stroke();
+  /* 尾迹 */
+  for (let i = 0; i < 12; i++) {
+    const h = HIST.val[59 - i * 3], h2 = HIST.arousal[59 - i * 3];
+    const px = x + (h * 2 - 1) * 9, py = y + (0.5 - h2) * 9;
+    c.beginPath(); c.arc(px, py, 1.1, 0, TAU);
+    c.fillStyle = 'rgba(79,168,224,' + (0.22 - i * 0.017) + ')'; c.fill();
+  }
+  const px = x + ((S.valence + 1) / 2 * 2 - 1) * 9;
+  const py = y + (0.5 - S.arousal) * 9;
+  c.beginPath(); c.arc(px, py, 2.2, 0, TAU);
+  c.fillStyle = 'rgba(191,227,242,.95)'; c.fill();
+  c.restore();
+}
+/* ============================================================================
+   6 · 她 —— Q 版深海少女（全手绘路径，零位图）
+   14 条识别锚点：呆毛 / 蕾丝头饰带 / 双侧蝴蝶结 / 深蓝长波浪发 / 大圆蓝瞳 /
+   腮红 / 白立领+金属扣 / 藏青胸衣小圆扣 / 白泡泡袖 / 白围裙+蓝鲸 /
+   两层裙 / 左后鲸尾 / 黑皮鞋 / 1px 深色描边
+   坐标：脚在原点，y 向上为负；全身高 390（约 2.5 头身）
+   ============================================================================ */
+const POSE = {
+  breath: 1, bob: 0, open: 1, lid: 0, pupil: 1, brow: 0, browIn: 0,
+  mouth: 0, tilt: 0, gaze: 0, lean: 0, tailPhase: 0, ahoge: 0,
+  hairL: 0, hairR: 0, halo: 0, nextBlink: 2.4, blinkAt: -9, sweep: 0
+};
+
+function updatePose(t) {
+  POSE.breath = 1 + 0.015 * Math.sin(t * TAU / 4);          /* 呼吸 4s */
+  POSE.bob = Math.sin(t * TAU / 8) * 2;                      /* 漂浮 8s */
+  POSE.ahoge = Math.sin(t * TAU / 3.1 + 0.7) * 3.2;          /* 呆毛独立相位摆动 */
+  POSE.hairL = Math.sin(t * TAU / 5.2) * 2.0;                /* 左右发束各自延迟漂移 */
+  POSE.hairR = Math.sin(t * TAU / 5.2 + 0.9) * 2.0;
+  POSE.tailPhase = t * TAU / 8;                              /* 鲸尾 8s 骨链 */
+  POSE.halo = t * TAU / 60;                                  /* 光环 60s 自转 */
+
+  /* 眨眼：6–9s 随机，闭合 80ms 双帧 */
+  if (t > POSE.nextBlink || S.blinkForced) {
+    POSE.blinkAt = t;
+    POSE.nextBlink = t + 6 + Math.random() * 3;
+    if (S.blinkForced) S.blinkForced = false;
+  }
+  const bt = t - POSE.blinkAt;
+  POSE.open = bt < 0.08 ? 0.05 : (bt < 0.16 ? 0.62 : 1);
+
+  const mods = E.mods || { starving: 0, doubt: 0, integ: 0 };
+  const dbt = S.doubtShape !== 'none' ? Math.sin(t * TAU / 1.2) * 3 : 0;   /* 疑惑：1.2s 扫 ±3° */
+  POSE.lid = clamp((E.lid || 0) + mods.starving * 0.20 + mods.integ * 0.16, -0.2, 0.95);
+  POSE.pupil = E.pupil || 1;
+  POSE.brow = (E.brow || 0) + mods.doubt * -2 + (mods.starving ? 2 : 0);
+  POSE.browIn = (E.browIn || 0) + mods.doubt * 2;
+  POSE.mouth = E.mouth || 0;
+  POSE.tilt = (E.tilt || 0) + Math.sin(t * 0.31) * 0.5;
+  POSE.gaze = (E.gaze || 0) + dbt + Math.sin(t * 0.23) * 1.1;
+  POSE.lean = E.lean || 0;
+  if (S.rewriteT > 0.6) POSE.tilt += Math.sin(t * 40) * 1.1;   /* 改写时头部 1px 抖动 */
+  if (mods.starving) POSE.ahoge = -7 + Math.sin(t * 1.1) * 1.0; /* 呆毛无力下垂 */
+  if (S.thinking) POSE.ahoge += Math.sin(t * 2.2) * 1.4;
+}
+
+function strokeInk(c, w) { c.strokeStyle = C.ink; c.lineWidth = w || 1; c.stroke(); }
+
+/* 关键姿态量（呼吸作用在躯干、倾斜作用在头） */
+function drawCharacter(c, bx, by, t) {
+  const p = POSE;
+  c.save();
+  c.translate(bx, by + p.bob);
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+
+  /* 地面阴影 */
+  c.beginPath(); c.ellipse(0, -2, 70, 10, 0, 0, TAU);
+  c.fillStyle = 'rgba(3,8,14,.5)'; c.fill();
+
+  drawTail(c, t);      /* 左后鲸尾 */
+  drawBackHair(c, p);  /* 厚重深蓝长波浪（后层） */
+
+  /* ---- 身体（呼吸缩放围绕腰） ---- */
+  c.save();
+  c.translate(0, -124);
+  c.scale(1, p.breath);
+  c.translate(0, 124);
+  drawLegs(c);
+  drawLaceSkirt(c);
+  drawTopSkirt(c);
+  drawTorso(c);
+  drawArms(c, t);
+  drawApron(c, t);
+  c.restore();
+
+  /* ---- 头 ---- */
+  c.save();
+  c.translate(0, -178);
+  c.rotate(p.tilt * Math.PI / 180);
+  c.translate(p.lean * 0.22, 0);
+  c.translate(0, 178);
+  drawNeck(c);
+  drawHead(c);
+  drawFace(c, p, t);
+  drawBangs(c, p);
+  drawHeadband(c, t);
+  drawBows(c);
+  drawAhoge(c, p);
+  drawHalo(c, p);
+  c.restore();
+
+  /* 饥饿：整体去饱和 15% */
+  if (S.starving) {
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = 'rgba(8,14,24,.20)';
+    c.fillRect(-170, -420, 340, 430);
+    c.restore();
+  }
+  c.restore();
+}
+
+/* ---------------- 后发 ---------------- */
+function drawBackHair(c, p) {
+  const h1 = p.hairL, h2 = p.hairR;
+  c.beginPath();
+  c.moveTo(-84, -300);
+  c.bezierCurveTo(-118, -286, -126, -216, -112 - h1, -158);
+  c.bezierCurveTo(-120 - h1, -124, -112 - h1 * 1.6, -94, -96 - h1 * 2.2, -72);
+  c.bezierCurveTo(-86 - h1, -84, -76, -86, -70, -80);
+  c.bezierCurveTo(-66, -104, -70, -134, -58, -156);
+  c.bezierCurveTo(-44, -186, -18, -196, 0, -196);
+  c.bezierCurveTo(18, -196, 44, -186, 58, -156);
+  c.bezierCurveTo(70, -134, 66, -104, 70, -80);
+  c.bezierCurveTo(76, -86, 86, -84, 96 + h2 * 2.2, -72);
+  c.bezierCurveTo(112 + h2 * 1.6, -94, 120 + h2, -124, 112 + h2, -158);
+  c.bezierCurveTo(126, -216, 118, -286, 84, -300);
+  c.bezierCurveTo(56, -326, -56, -326, -84, -300);
+  c.closePath();
+  const g = c.createLinearGradient(-110, -320, 110, -70);
+  g.addColorStop(0, '#2E5486'); g.addColorStop(0.45, '#3E6FA0'); g.addColorStop(1, '#27466F');
+  c.fillStyle = g; c.fill(); strokeInk(c, 1);
+
+  /* 发丝分束线 */
+  c.save();
+  c.globalAlpha = 0.45;
+  c.strokeStyle = 'rgba(18,38,64,.6)'; c.lineWidth = 1;
+  [-88, -62, 62, 88].forEach((x, i) => {
+    c.beginPath();
+    c.moveTo(x * 0.55, -286);
+    c.bezierCurveTo(x * 0.95, -228, x * 1.0, -150, x * 0.85 + (i < 2 ? -h1 : h2), -84);
+    c.stroke();
+  });
+  c.restore();
+
+  /* 发梢偏青 */
+  const g2 = c.createLinearGradient(0, -130, 0, -70);
+  g2.addColorStop(0, 'rgba(111,168,200,0)');
+  g2.addColorStop(1, 'rgba(111,168,200,.50)');
+  c.save();
+  c.beginPath();
+  c.moveTo(-112 - h1, -130); c.lineTo(-96 - h1 * 2.2, -70); c.lineTo(-70, -130);
+  c.moveTo(112 + h2, -130); c.lineTo(96 + h2 * 2.2, -70); c.lineTo(70, -130);
+  c.fillStyle = g2; c.fill();
+  c.restore();
+}
+
+/* ---------------- 腿 + 黑皮鞋 ---------------- */
+function drawLegs(c) {
+  [-20, 20].forEach(x => {
+    c.beginPath();
+    c.moveTo(x - 10, -50); c.lineTo(x + 10, -50);
+    c.lineTo(x + 9, -14); c.lineTo(x - 9, -14); c.closePath();
+    c.fillStyle = '#F1D6C4'; c.fill(); strokeInk(c, 1);
+    /* 白袜口 */
+    c.beginPath();
+    c.moveTo(x - 10, -28); c.lineTo(x + 10, -28); c.lineTo(x + 9, -15); c.lineTo(x - 9, -15);
+    c.closePath(); c.fillStyle = '#E8E2D4'; c.fill(); strokeInk(c, .8);
+  });
+  [-20, 20].forEach(x => {
+    c.beginPath();
+    c.moveTo(x - 15, -19);
+    c.bezierCurveTo(x - 17, -7, x - 16, 0, x - 10, 0);
+    c.lineTo(x + 10, 0);
+    c.bezierCurveTo(x + 16, 0, x + 17, -7, x + 15, -19);
+    c.closePath();
+    c.fillStyle = '#11171F'; c.fill(); strokeInk(c, 1);
+    c.beginPath(); c.moveTo(x - 8, -13); c.lineTo(x + 8, -13);
+    c.strokeStyle = 'rgba(143,227,240,.20)'; c.lineWidth = 1; c.stroke();
+  });
+}
+
+/* ---------------- 下层米白蕾丝荷叶边 ---------------- */
+function drawLaceSkirt(c) {
+  const y0 = -82, y1 = -34;
+  const n = 13, x0 = -96, x1 = 96, step = (x1 - x0) / n;
+  c.beginPath();
+  c.moveTo(-42, y0);
+  c.bezierCurveTo(-72, y0 - 4, -92, -62, -96, y1);
+  for (let i = 0; i < n; i++) {
+    const a = x0 + i * step, b = a + step;
+    c.quadraticCurveTo((a + b) / 2, y1 + 11, b, y1 - Math.sin((i / n) * Math.PI) * 2);
+  }
+  c.bezierCurveTo(92, -62, 72, y0 - 4, 42, y0);
+  c.closePath();
+  const g = c.createLinearGradient(0, -82, 0, -30);
+  g.addColorStop(0, '#F2ECDE'); g.addColorStop(1, '#DCD3C0');
+  c.fillStyle = g; c.fill(); strokeInk(c, 1);
+  /* 蕾丝孔 */
+  c.save();
+  c.strokeStyle = 'rgba(150,138,118,.38)'; c.lineWidth = .8;
+  for (let i = 0; i < n; i++) {
+    c.beginPath(); c.arc(x0 + i * step + step / 2, y1 - 5, 3.0, 0, TAU); c.stroke();
+  }
+  c.restore();
+}
+
+/* ---------------- 上层深蓝竖褶 ---------------- */
+function drawTopSkirt(c) {
+  c.beginPath();
+  c.moveTo(-38, -128);
+  c.bezierCurveTo(-56, -118, -76, -84, -86, -56);
+  c.lineTo(86, -56);
+  c.bezierCurveTo(76, -84, 56, -118, 38, -128);
+  c.closePath();
+  const g = c.createLinearGradient(0, -128, 0, -56);
+  g.addColorStop(0, '#25456F'); g.addColorStop(1, '#13233E');
+  c.fillStyle = g; c.fill(); strokeInk(c, 1);
+  /* 竖褶 */
+  c.save();
+  c.strokeStyle = 'rgba(9,22,40,.7)'; c.lineWidth = 1;
+  for (let i = -6; i <= 6; i++) {
+    c.beginPath(); c.moveTo(i * 6.2, -124); c.lineTo(i * 13.6, -57); c.stroke();
+  }
+  c.strokeStyle = 'rgba(111,168,200,.20)';
+  for (let i = -6; i <= 6; i++) {
+    c.beginPath(); c.moveTo(i * 6.2 + 2.6, -122); c.lineTo(i * 13.6 + 5.6, -58); c.stroke();
+  }
+  c.restore();
+  /* 裙摆的一道琥珀细线 */
+  c.beginPath(); c.moveTo(-84, -62); c.quadraticCurveTo(0, -54, 84, -62);
+  c.strokeStyle = 'rgba(240,184,96,.28)'; c.lineWidth = 1; c.stroke();
+}
+
+/* ---------------- 躯干 / 胸衣 / 立领 ---------------- */
+function drawTorso(c) {
+  c.beginPath();
+  c.moveTo(-40, -166);
+  c.bezierCurveTo(-50, -154, -46, -138, -40, -128);
+  c.lineTo(40, -128);
+  c.bezierCurveTo(46, -138, 50, -154, 40, -166);
+  c.closePath();
+  c.fillStyle = '#1B3255'; c.fill(); strokeInk(c, 1);
+
+  /* 白色小立领 */
+  c.beginPath();
+  c.moveTo(-21, -172); c.lineTo(0, -163); c.lineTo(21, -172);
+  c.lineTo(19, -178); c.lineTo(0, -171); c.lineTo(-19, -178); c.closePath();
+  c.fillStyle = '#F4EFE3'; c.fill(); strokeInk(c, 1);
+  /* 金属扣 */
+  c.beginPath(); c.arc(0, -166, 2.9, 0, TAU);
+  const mg = c.createRadialGradient(-1, -167, 0, 0, -166, 3.2);
+  mg.addColorStop(0, '#F7E7BC'); mg.addColorStop(1, '#AE8843');
+  c.fillStyle = mg; c.fill(); strokeInk(c, .8);
+
+  /* 3 颗同色小圆扣 */
+  for (let i = 0; i < 3; i++) {
+    c.beginPath(); c.arc(0, -152 + i * 8.5, 2.2, 0, TAU);
+    c.fillStyle = '#31537D'; c.fill();
+    c.strokeStyle = 'rgba(143,227,240,.30)'; c.lineWidth = .8; c.stroke();
+  }
+}
+
+/* ---------------- 泡泡袖 + 手臂 ---------------- */
+function drawArms(c, t) {
+  const sway = Math.sin(t * 0.4) * 1.2;
+  [-1, 1].forEach(sgn => {
+    /* 手臂：粗墨线打底 + 肤色填充 = 1px 轮廓（先画，袖子盖住上端） */
+    c.save();
+    c.beginPath();
+    c.moveTo(sgn * 46, -152);
+    c.bezierCurveTo(sgn * 56, -132, sgn * 55, -114, sgn * 50, -98 + sway * sgn);
+    c.strokeStyle = C.ink; c.lineWidth = 13.6; c.stroke();
+    c.strokeStyle = '#F1D6C4'; c.lineWidth = 11.6; c.stroke();
+    c.restore();
+    /* 手 */
+    c.beginPath(); c.arc(sgn * 50, -96 + sway * sgn, 6.0, 0, TAU);
+    c.fillStyle = '#F1D6C4'; c.fill(); strokeInk(c, 1);
+
+    /* 白色泡泡短袖 */
+    c.beginPath();
+    c.moveTo(sgn * 34, -162);
+    c.bezierCurveTo(sgn * 58, -170, sgn * 68, -152, sgn * 60, -138);
+    c.bezierCurveTo(sgn * 52, -130, sgn * 40, -132, sgn * 34, -138);
+    c.closePath();
+    c.fillStyle = '#F6F1E6'; c.fill(); strokeInk(c, 1);
+    /* 袖口蕾丝 */
+    c.beginPath();
+    for (let i = 0; i <= 5; i++) {
+      const a = sgn * (34 + i * 5.2), b = -138 + Math.sin(i * 1.2) * 1.6;
+      if (i === 0) c.moveTo(a, b); else c.lineTo(a, b);
+    }
+    c.strokeStyle = 'rgba(150,138,118,.55)'; c.lineWidth = 1; c.stroke();
+  });
+}
+
+/* ---------------- 白围裙 + 蓝鲸（她的图腾） ---------------- */
+function drawApron(c, t) {
+  c.beginPath();
+  c.moveTo(-27, -132);
+  c.bezierCurveTo(-34, -118, -39, -102, -40, -90);
+  c.quadraticCurveTo(0, -82, 40, -90);
+  c.bezierCurveTo(39, -102, 34, -118, 27, -132);
+  c.closePath();
+  const g = c.createLinearGradient(0, -132, 0, -86);
+  g.addColorStop(0, '#F8F4EA'); g.addColorStop(1, '#E6DFCF');
+  c.fillStyle = g; c.fill(); strokeInk(c, 1);
+  /* 边缘蕾丝 */
+  c.save();
+  c.strokeStyle = 'rgba(150,138,118,.42)'; c.lineWidth = .8;
+  for (let i = 0; i < 9; i++) {
+    c.beginPath(); c.arc(-34 + i * 8.5, -88, 2.4, 0, Math.PI); c.stroke();
+  }
+  c.restore();
+  /* 腰线 */
+  c.beginPath(); c.moveTo(-29, -131); c.lineTo(29, -131);
+  c.strokeStyle = 'rgba(150,138,118,.5)'; c.lineWidth = 1; c.stroke();
+
+  /* 蓝鲸（喷水侧身） */
+  c.save();
+  c.translate(0, -112);
+  c.rotate(Math.sin(t * 0.6) * 0.03);
+  c.beginPath();
+  c.moveTo(-16, 2);
+  c.bezierCurveTo(-17, -8, -6, -12, 6, -10);
+  c.bezierCurveTo(15, -8, 19, 0, 16, 5);
+  c.bezierCurveTo(9, 10, -7, 10, -16, 2);
+  c.closePath();
+  c.fillStyle = '#2E74B8'; c.fill(); strokeInk(c, 1);
+  c.beginPath();
+  c.moveTo(15, -2);
+  c.bezierCurveTo(21, -9, 24, -12, 27, -13);
+  c.bezierCurveTo(25, -7, 25, 3, 28, 7);
+  c.bezierCurveTo(22, 6, 18, 3, 15, 1);
+  c.closePath();
+  c.fillStyle = '#2E74B8'; c.fill(); strokeInk(c, 1);
+  /* 肚皮 */
+  c.beginPath();
+  c.moveTo(-13, 3);
+  c.bezierCurveTo(-5, 8, 7, 8, 14, 4);
+  c.bezierCurveTo(7, 7, -5, 7, -13, 3);
+  c.fillStyle = 'rgba(191,227,242,.6)'; c.fill();
+  /* 眼睛 */
+  c.beginPath(); c.arc(-8, -2, 1.4, 0, TAU); c.fillStyle = '#0C1A2A'; c.fill();
+  /* 喷水 */
+  c.beginPath();
+  c.moveTo(-11, -11);
+  c.quadraticCurveTo(-13, -18, -17, -20);
+  c.moveTo(-11, -11);
+  c.quadraticCurveTo(-8, -19, -5, -21);
+  c.moveTo(-11, -11);
+  c.quadraticCurveTo(-10, -20, -11, -23);
+  c.strokeStyle = 'rgba(143,227,240,' + (0.5 + 0.25 * Math.sin(t * 1.6)) + ')';
+  c.lineWidth = 1.2; c.stroke();
+  c.restore();
+}
+
+/* ---------------- 脖子 / 头 ---------------- */
+function drawNeck(c) {
+  c.beginPath();
+  c.moveTo(-12, -186); c.lineTo(12, -186); c.lineTo(12, -172); c.lineTo(-12, -172);
+  c.closePath();
+  c.fillStyle = '#EBCBB8'; c.fill(); strokeInk(c, 1);
+}
+function drawHead(c) {
+  c.beginPath();
+  c.ellipse(0, -252, 84, 76, 0, 0, TAU);
+  const g = c.createRadialGradient(-20, -282, 8, 0, -252, 92);
+  g.addColorStop(0, '#FBEDE3'); g.addColorStop(0.68, '#F6DCCB'); g.addColorStop(1, '#E9C6B3');
+  c.fillStyle = g; c.fill(); strokeInk(c, 1);
+}
+
+/* ---------------- 脸：腮红 / 眉 / 眼 / 嘴 ---------------- */
+function drawFace(c, p, t) {
+  const openY = clamp(p.open, 0.04, 1);
+  const lidCov = clamp(p.lid, -0.2, 0.95);
+
+  /* 腮红：透明度随 arousal 0.25 ↔ 0.75 */
+  const blushA = 0.25 + 0.5 * S.arousal;
+  [-1, 1].forEach(sgn => {
+    const gx = sgn * 54 + p.gaze * 0.2, gy = -226;
+    const g = c.createRadialGradient(gx, gy, 0, gx, gy, 20);
+    g.addColorStop(0, 'rgba(238,152,152,' + (blushA * 0.40) + ')');
+    g.addColorStop(1, 'rgba(238,152,152,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(gx, gy, 20, 0, TAU); c.fill();
+  });
+
+  /* 眉 */
+  [-1, 1].forEach(sgn => {
+    const bx = sgn * 34 + p.gaze * 0.25;
+    const by = -284 + (sgn < 0 ? p.browIn : p.brow) * 0.8;
+    c.beginPath();
+    c.moveTo(bx - 12, by + (sgn < 0 ? p.browIn * 0.5 : -p.brow * 0.4));
+    c.quadraticCurveTo(bx, by - 3.4, bx + 12, by + (sgn < 0 ? -p.brow * 0.4 : p.browIn * 0.5));
+    c.strokeStyle = 'rgba(34,58,92,.95)'; c.lineWidth = 2.4; c.stroke();
+  });
+
+  /* 眼 */
+  [-1, 1].forEach(sgn => {
+    drawEye(c, sgn * 34, -250, 21, 25, openY, p.pupil, p.gaze, lidCov, sgn, t);
+  });
+
+  /* 嘴 */
+  const mx = p.gaze * 0.3, my = -204;
+  c.beginPath();
+  if (p.mouth > 0) { c.moveTo(mx - 4.5, my); c.quadraticCurveTo(mx, my + 4.4 * p.mouth, mx + 4.5, my); }
+  else if (p.mouth < 0) { c.moveTo(mx - 3.6, my + 1.4); c.quadraticCurveTo(mx, my - 2.6, mx + 3.6, my + 1.4); }
+  else { c.moveTo(mx - 3.2, my + 0.4); c.lineTo(mx + 3.2, my + 0.4); }
+  c.strokeStyle = 'rgba(122,76,76,.8)'; c.lineWidth = 1.3; c.stroke();
+  if (p.mouth > 0) {
+    c.beginPath(); c.arc(mx, my + 3.2, 1.4, 0, TAU);
+    c.fillStyle = 'rgba(228,146,146,.5)'; c.fill();
+  }
+}
+
+function drawEye(c, ex, ey, w, h, open, pupil, gaze, lid, sgn, t) {
+  const gx = clamp(gaze * 0.55, -9, 9), gy = clamp(gaze * 0.12, -2, 2);
+  c.save();
+  /* 眼白 */
+  c.beginPath();
+  c.ellipse(ex, ey, w, h, 0, 0, TAU);
+  c.fillStyle = '#FBFDFF'; c.fill();
+
+  if (open > 0.12) {
+    c.save();
+    c.beginPath(); c.ellipse(ex, ey, w - 0.6, h - 0.6, 0, 0, TAU); c.clip();
+    /* 虹膜：上缘 #5B9BD5 → 下缘 #BFE3F2 */
+    const ig = c.createLinearGradient(ex, ey - h, ex, ey + h);
+    ig.addColorStop(0, '#4A89C8');
+    ig.addColorStop(0.42, '#5B9BD5');
+    ig.addColorStop(1, '#C6E8F5');
+    c.beginPath();
+    c.ellipse(ex + gx, ey + gy, (w - 1.4) * pupil * open, (h - 1) * 0.94 * open, 0, 0, TAU);
+    c.fillStyle = ig; c.fill();
+    /* 瞳孔 */
+    c.beginPath(); c.ellipse(ex + gx, ey + gy + 1, 6.4 * pupil, 8.6 * pupil, 0, 0, TAU);
+    c.fillStyle = 'rgba(12,26,44,.92)'; c.fill();
+    /* 瞳孔内环 24s 自转（转速随感知负载） */
+    const pr = 9.4 * pupil;
+    const sp = t * TAU / 24 * (0.5 + S.fid);
+    c.beginPath(); c.arc(ex + gx, ey + gy + 1, pr, sp, sp + 2.4);
+    c.strokeStyle = 'rgba(143,227,240,.55)'; c.lineWidth = 1; c.stroke();
+    c.beginPath(); c.arc(ex + gx, ey + gy + 1, pr * 0.7, -sp * 1.4, -sp * 1.4 + 1.7);
+    c.strokeStyle = 'rgba(191,227,242,.4)'; c.stroke();
+    /* 两颗大小不一的高光 + 下缘反光弧 */
+    c.beginPath(); c.arc(ex + gx - w * 0.34, ey + gy - h * 0.34, 5.2, 0, TAU);
+    c.fillStyle = 'rgba(255,255,255,.96)'; c.fill();
+    c.beginPath(); c.arc(ex + gx + w * 0.30, ey + gy + h * 0.26, 2.2, 0, TAU);
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.fill();
+    c.beginPath(); c.arc(ex + gx, ey + gy + h * 0.34, w * 0.56, 0.25 * Math.PI, 0.78 * Math.PI);
+    c.strokeStyle = 'rgba(191,227,242,.75)'; c.lineWidth = 2; c.stroke();
+    c.restore();
+  }
+
+  /* 眼睑（眨眼 / 半闭） */
+  const cover = (1 - open) * h * 2 + Math.max(0, lid) * h * 1.1;
+  if (cover > 1.5) {
+    c.save();
+    c.beginPath(); c.ellipse(ex, ey, w, h, 0, 0, TAU); c.clip();
+    c.fillStyle = '#F6DCCB';
+    c.fillRect(ex - w - 2, ey - h - 2, w * 2 + 4, cover);
+    c.restore();
+    c.beginPath();
+    c.moveTo(ex - w + 1, ey - h + cover);
+    c.quadraticCurveTo(ex, ey - h + cover + 3.2, ex + w - 1, ey - h + cover);
+    c.strokeStyle = C.ink; c.lineWidth = 1.6; c.stroke();
+  }
+
+  /* 眼睛外框（上缘更粗） */
+  c.beginPath();
+  c.ellipse(ex, ey, w, h, 0, Math.PI * 0.92, Math.PI * 2.08);
+  c.strokeStyle = C.ink; c.lineWidth = 2.1; c.stroke();
+  c.beginPath();
+  c.ellipse(ex, ey, w, h, 0, 0, TAU);
+  c.strokeStyle = 'rgba(12,26,44,.4)'; c.lineWidth = 0.9; c.stroke();
+
+  /* 睫毛一撇 */
+  c.beginPath();
+  c.moveTo(ex + sgn * (w - 2), ey - h * 0.60);
+  c.lineTo(ex + sgn * (w + 6), ey - h * 0.92);
+  c.strokeStyle = C.ink; c.lineWidth = 1.7; c.stroke();
+  c.restore();
+}
+
+/* ---------------- 前发 / 刘海 ---------------- */
+function drawBangs(c, p) {
+  /* 一整块厚刘海，底缘一条平缓的波浪，止于眉毛上方 */
+  c.beginPath();
+  c.moveTo(-83, -268);
+  c.bezierCurveTo(-92, -308, -50, -332, 0, -332);
+  c.bezierCurveTo(50, -332, 92, -308, 83, -268);
+  c.lineTo(76, -272);
+  c.quadraticCurveTo(68, -296, 54, -292);
+  c.quadraticCurveTo(42, -302, 26, -294);
+  c.quadraticCurveTo(12, -304, -4, -295);
+  c.quadraticCurveTo(-22, -304, -38, -294);
+  c.quadraticCurveTo(-56, -300, -68, -284);
+  c.closePath();
+  const g = c.createLinearGradient(0, -336, 0, -266);
+  g.addColorStop(0, '#39649A'); g.addColorStop(1, '#28497A');
+  c.fillStyle = g; c.fill(); strokeInk(c, 1);
+
+  /* 三束发片的分界（暗线，不是亮三角） */
+  c.save();
+  c.strokeStyle = 'rgba(18,38,64,.55)'; c.lineWidth = 1;
+  [-46, -6, 34].forEach((bx, i) => {
+    c.beginPath();
+    c.moveTo(bx * 0.5, -326);
+    c.quadraticCurveTo(bx * 0.9, -304, bx, -288 + i);
+    c.stroke();
+  });
+  c.restore();
+
+  /* 两侧前发束（垂到胸前，带延迟漂移，边缘波浪） */
+  [-1, 1].forEach(sgn => {
+    const d = sgn < 0 ? p.hairL : p.hairR;
+    c.beginPath();
+    c.moveTo(sgn * 78, -300);
+    c.bezierCurveTo(sgn * 96, -268, sgn * 92, -206, sgn * 84 + d, -158);
+    c.bezierCurveTo(sgn * 80 + d, -146, sgn * 72, -146, sgn * 68, -156);
+    c.bezierCurveTo(sgn * 76, -176, sgn * 74, -196, sgn * 68, -206);
+    c.bezierCurveTo(sgn * 74, -226, sgn * 72, -248, sgn * 64, -272);
+    c.closePath();
+    const gg = c.createLinearGradient(sgn * 84, -304, sgn * 80, -146);
+    gg.addColorStop(0, '#3A6798'); gg.addColorStop(0.68, '#2E5285'); gg.addColorStop(1, '#6FA8C8');
+    c.fillStyle = gg; c.fill(); strokeInk(c, 1);
+  });
+
+  /* 刘海高光：极细一道，压在发片上 */
+  c.save();
+  c.globalAlpha = 0.26;
+  c.beginPath();
+  c.moveTo(-44, -316); c.quadraticCurveTo(-12, -325, 22, -317);
+  c.strokeStyle = 'rgba(170,210,235,.7)'; c.lineWidth = 2.0; c.lineCap = 'round'; c.stroke();
+  c.restore();
+}
+
+/* ---------------- 蕾丝头饰带（11 齿，绕到后脑） ---------------- */
+function drawHeadband(c) {
+  const cx = 0, cy = -252, R = 83;
+  const a0 = Math.PI * 1.155, a1 = Math.PI * 1.845;
+  c.save();
+  c.beginPath();
+  c.arc(cx, cy, R + 4, a0, a1);
+  c.arc(cx, cy, R - 8, a1, a0, true);
+  c.closePath();
+  c.fillStyle = '#EDE6D8'; c.fill(); strokeInk(c, 1);
+
+  /* 扇贝齿 */
+  for (let i = 0; i < 11; i++) {
+    const a = a0 + (i + 0.5) * (a1 - a0) / 11;
+    const px = cx + Math.cos(a) * (R + 4), py = cy + Math.sin(a) * (R + 4);
+    c.beginPath(); c.arc(px, py, 4.0, a - Math.PI * 0.58, a + Math.PI * 0.58);
+    c.fillStyle = '#EDE6D8'; c.fill(); strokeInk(c, .85);
+  }
+  /* 蕾丝小孔 */
+  c.globalAlpha = .45;
+  for (let i = 0; i < 9; i++) {
+    const a = a0 + (i + 0.35) * (a1 - a0) / 9;
+    c.beginPath(); c.arc(cx + Math.cos(a) * (R - 2), cy + Math.sin(a) * (R - 2), 1.3, 0, TAU);
+    c.fillStyle = 'rgba(140,130,112,.6)'; c.fill();
+  }
+  c.globalAlpha = 1;
+  /* 带子下缘的一道细线，让它像布不像珠链 */
+  c.beginPath();
+  c.arc(cx, cy, R - 7, a0, a1);
+  c.strokeStyle = 'rgba(150,138,118,.5)'; c.lineWidth = .8; c.stroke();
+  c.restore();
+}
+
+/* ---------------- 双侧蝴蝶结（深蓝） ---------------- */
+function drawBows(c) {
+  [-1, 1].forEach(sgn => {
+    const bx = sgn * 84, by = -272;
+    c.save();
+    c.translate(bx, by); c.rotate(sgn * 0.30);
+    /* 两片耳状蝴蝶结 */
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(-10, -19, -28, -14, -25, 1);
+    c.bezierCurveTo(-22, 15, -7, 11, 0, 4);
+    c.closePath();
+    c.fillStyle = '#2C5285'; c.fill(); strokeInk(c, 1);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(10, -19, 28, -14, 25, 1);
+    c.bezierCurveTo(22, 15, 7, 11, 0, 4);
+    c.closePath();
+    c.fillStyle = '#2C5285'; c.fill(); strokeInk(c, 1);
+    /* 结 */
+    c.beginPath(); c.ellipse(0, 2, 4.4, 5.6, 0, 0, TAU);
+    c.fillStyle = '#3A6798'; c.fill(); strokeInk(c, .9);
+    /* 飘带 */
+    c.beginPath();
+    c.moveTo(-3, 6); c.quadraticCurveTo(-9, 17, -13, 24);
+    c.moveTo(3, 6); c.quadraticCurveTo(8, 17, 12, 23);
+    c.strokeStyle = C.ink; c.lineWidth = 4.6; c.stroke();
+    c.strokeStyle = '#2C5285'; c.lineWidth = 3.2; c.stroke();
+    c.restore();
+  });
+}
+
+/* ---------------- 呆毛（向右上弯，长度 ≈ 头高 0.55） ---------------- */
+function drawAhoge(c, p) {
+  c.save();
+  c.translate(8, -318);
+  c.rotate(p.ahoge * Math.PI / 180);
+  /* 一根粗一点的呆毛，向右上弯，末端带个小钩 */
+  c.beginPath();
+  c.moveTo(-4, 4);
+  c.bezierCurveTo(6, -20, 26, -40, 46, -44);
+  c.bezierCurveTo(60, -47, 64, -33, 53, -30);
+  c.bezierCurveTo(60, -39, 50, -41, 41, -36);
+  c.bezierCurveTo(24, -27, 10, -12, 6, 4);
+  c.closePath();
+  c.fillStyle = '#3E6FA0'; c.fill(); strokeInk(c, 1);
+  c.beginPath();
+  c.moveTo(3, -2); c.bezierCurveTo(12, -22, 28, -35, 44, -40);
+  c.strokeStyle = 'rgba(170,210,235,.42)'; c.lineWidth = 1.4; c.stroke();
+  c.restore();
+}
+
+/* ---------------- 头顶悬浮光环（唯一科幻外挂件） ---------------- */
+function drawHalo(c, p) {
+  c.save();
+  c.translate(0, -350);
+  c.rotate(-0.08);
+  const rx = 58, ry = 11;
+  const g = c.createLinearGradient(-rx, 0, rx, 0);
+  g.addColorStop(0, 'rgba(143,227,240,.08)');
+  g.addColorStop(.5, 'rgba(143,227,240,.55)');
+  g.addColorStop(1, 'rgba(143,227,240,.08)');
+  c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, TAU);
+  c.strokeStyle = g; c.lineWidth = 1;
+  c.shadowColor = 'rgba(143,227,240,.45)'; c.shadowBlur = 5;
+  c.stroke(); c.shadowBlur = 0;
+  for (let i = 0; i < 3; i++) {
+    const a = p.halo + i * TAU / 3;
+    c.beginPath();
+    c.arc(Math.cos(a) * rx, Math.sin(a) * ry, 1.4, 0, TAU);
+    c.fillStyle = 'rgba(191,227,242,' + (0.4 + 0.3 * Math.sin(a * 2)) + ')'; c.fill();
+  }
+  c.restore();
+}
+
+/* ---------------- 鲸尾（左后方，3 节骨链，末端延迟） ---------------- */
+function drawTail(c, t) {
+  const base = { x: -68, y: -100 };
+  const pts = [base];
+  let angle = 1.02;
+  for (let i = 0; i < 3; i++) {
+    const ph = POSE.tailPhase - i * 0.42;          /* 末端延迟 120ms ≈ 0.42rad */
+    angle += Math.sin(ph) * 0.17 + 0.16;
+    pts.push({ x: pts[i].x - Math.cos(angle) * 30, y: pts[i].y + Math.sin(angle) * 11 + 3 });
+  }
+  /* 尾柄（从裙后伸出） */
+  c.beginPath();
+  c.moveTo(pts[0].x + 20, pts[0].y - 14);
+  c.quadraticCurveTo(pts[1].x + 14, pts[1].y - 16, pts[2].x + 8, pts[2].y - 8);
+  c.quadraticCurveTo(pts[1].x, pts[1].y + 18, pts[0].x + 8, pts[0].y + 14);
+  c.closePath();
+  c.fillStyle = '#1E5FA8'; c.fill(); strokeInk(c, 1);
+
+  /* 尾鳍（两面），8s 摆动 */
+  const tip = pts[3];
+  const flap = Math.sin(POSE.tailPhase) * 0.18;
+  c.save();
+  c.translate(tip.x, tip.y);
+  c.rotate(flap);
+  [-1, 1].forEach(sgn => {
+    c.beginPath();
+    c.moveTo(2, 0);
+    c.bezierCurveTo(-14, sgn * 6 - 12, -34, sgn * 10 - 24, -46, sgn * 26 - 22);
+    c.bezierCurveTo(-32, sgn * 19 - 6, -14, sgn * 11 + 4, 2, sgn * 5 + 6);
+    c.closePath();
+    c.fillStyle = sgn < 0 ? '#2E74B8' : '#1E5FA8';
+    c.fill(); strokeInk(c, 1);
+  });
+  /* 尾面 3 条浅色条纹 */
+  for (let i = 0; i < 3; i++) {
+    c.beginPath();
+    c.moveTo(-6 - i * 10, -16 + i * 11);
+    c.quadraticCurveTo(-18 - i * 10, -9 + i * 11, -28 - i * 8, -3 + i * 10);
+    c.strokeStyle = 'rgba(191,227,242,' + (0.32 - i * 0.08) + ')';
+    c.lineWidth = 1.3; c.stroke();
+  }
+  c.restore();
+}
+/* ============================================================================
+   7 · 三环
+   ============================================================================ */
+function nodePos(i) {
+  const a = NODES[i].ang * Math.PI / 180;
+  return [L.cx + Math.cos(a) * L.rx1, L.cy + Math.sin(a) * L.ry1];
+}
+
+/* 弧上采样：从 from 度到 to 度（短路径），返回等距点 */
+function arcPts(fromDeg, toDeg, rx, ry, n) {
+  let d = toDeg - fromDeg;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (fromDeg + d * i / n) * Math.PI / 180;
+    out.push([L.cx + Math.cos(a) * rx, L.cy + Math.sin(a) * ry]);
+  }
+  return out;
+}
+function bezPts(p0, p1, p2, n) {
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push(qpt(p0, p1, p2, i / n));
+  return out;
+}
+
+/* 7 条边的几何（节点索引见 NODES） */
+const EGEO = {
+  E1: { from: 150, to: 210 },                       /* 代谢 → 感知   能量→分辨率 */
+  E2: { chord: [5, 2], ctrl: () => [L.cx, L.cy - L.ry1 * 1.17] },  /* 代谢 → 预测   能量→视界 */
+  E3: { from: 150, to: 90 },                        /* 代谢 → 决策   能量→探索 */
+  E4: { from: 330, to: 390 },                       /* 预测 → 情绪   误差→唤醒 */
+  E5: { from: 30, to: 90 },                         /* 情绪 → 决策   唤醒→温度 */
+  E6: { from: 270, to: 330 },                       /* 记忆 → 预测   记忆→预测 */
+  E7: { chord: [3, 4], ctrl: () => [L.cx + L.rx1 * 1.28, L.cy + L.ry1 * 0.66] } /* 效价→决策，第二条 */
+};
+function edgePts(e) {
+  const g = EGEO[e.id];
+  if (g.chord) {
+    const a = nodePos(g.chord[0]), b = nodePos(g.chord[1]);
+    return bezPts(a, g.ctrl(), b, 46);
+  }
+  return arcPts(g.from, g.to, L.rx1, L.ry1, 40);
+}
+function edgeMid(e) { const p = edgePts(e); return p[Math.floor(p.length / 2)]; }
+
+/* ---------------- 内环：六件套闭环 + 7 条可切断的边 ---------------- */
+function drawInner(c, t) {
+  /* 环底：一圈极淡的闭合轨道 */
+  c.beginPath();
+  for (let i = 0; i <= 90; i++) {
+    const a = i / 90 * TAU;
+    const x = L.cx + Math.cos(a) * L.rx1, y = L.cy + Math.sin(a) * L.ry1;
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  }
+  c.closePath();
+  c.strokeStyle = 'rgba(143,227,240,.055)'; c.lineWidth = 1; c.stroke();
+
+  /* 六条环段（其中 5 段被 7 条边复用） */
+  const segs = [[210, 270], [270, 330], [330, 30], [30, 90], [90, 150], [150, 210]];
+  segs.forEach((s, i) => {
+    const pts = arcPts(s[0], s[1], L.rx1, L.ry1, 12);
+    c.beginPath();
+    pts.forEach((p, k) => k ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]));
+    c.strokeStyle = 'rgba(143,227,240,.10)'; c.lineWidth = 1; c.stroke();
+  });
+
+  /* 7 条边 */
+  EDGES.forEach(e => {
+    const pts = edgePts(e);
+    const cut = !e.on;
+    c.save();
+    if (cut) { c.setLineDash([3, 5]); }
+
+    /* 切断时在环上张开裂口：跳过中点附近 */
+    let gapDone = false;
+    c.beginPath();
+    let started = false;
+    for (let i = 0; i < pts.length; i++) {
+      const k = i / (pts.length - 1);
+      const inGap = cut && Math.abs(k - 0.5) < 0.045;
+      if (inGap) { started = false; gapDone = true; continue; }
+      if (!started) { c.moveTo(pts[i][0], pts[i][1]); started = true; }
+      else c.lineTo(pts[i][0], pts[i][1]);
+    }
+    c.strokeStyle = cut ? 'rgba(126,155,181,.36)' : 'rgba(143,227,240,.46)';
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+
+    /* 裂口两端的断口标记 */
+    if (cut) {
+      const a = pts[Math.floor(pts.length * 0.44)], b = pts[Math.floor(pts.length * 0.56)];
+      c.save();
+      c.setLineDash([]);
+      [[a, 1], [b, -1]].forEach(([p, s]) => {
+        c.beginPath(); c.arc(p[0], p[1], 1.6, 0, TAU);
+        c.fillStyle = 'rgba(240,184,96,.5)'; c.fill();
+      });
+      c.restore();
+    }
+
+    /* 粒子：沿方向流动，流速 = 该边的调制强度；切断则停住 */
+    if (!cut) {
+      const spd = 0.10 + 0.55 * edgeStrength(e);
+      e.p.forEach(pt => {
+        pt.t += spd * 0.016;
+        if (pt.t > 1) pt.t -= 1;
+        const idx = Math.floor(pt.t * (pts.length - 1));
+        const p = pts[idx];
+        const g = c.createRadialGradient(p[0], p[1], 0, p[0], p[1], 5);
+        g.addColorStop(0, 'rgba(191,227,242,.85)');
+        g.addColorStop(1, 'rgba(143,227,240,0)');
+        c.fillStyle = g;
+        c.beginPath(); c.arc(p[0], p[1], 5, 0, TAU); c.fill();
+        c.beginPath(); c.arc(p[0], p[1], 1.3, 0, TAU);
+        c.fillStyle = 'rgba(220,245,255,.9)'; c.fill();
+      });
+    } else {
+      /* 停住的粒子：留在原地，冷掉 */
+      e.p.forEach(pt => {
+        const idx = Math.floor(pt.t * (pts.length - 1));
+        const p = pts[idx];
+        c.beginPath(); c.arc(p[0], p[1], 1.1, 0, TAU);
+        c.fillStyle = 'rgba(126,155,181,.35)'; c.fill();
+      });
+    }
+
+    /* 中点开关：8px 小圆，实心=通，空心=断 */
+    const mid = pts[Math.floor(pts.length / 2)];
+    c.beginPath(); c.arc(mid[0], mid[1], 4, 0, TAU);
+    if (cut) {
+      c.fillStyle = 'rgba(6,14,26,.9)'; c.fill();
+      c.strokeStyle = 'rgba(240,184,96,.55)'; c.lineWidth = 1; c.stroke();
+    } else {
+      c.fillStyle = 'rgba(143,227,240,.85)'; c.fill();
+      c.strokeStyle = 'rgba(6,14,26,.9)'; c.lineWidth = 1.2; c.stroke();
+    }
+    if (HOVER === e.id) {
+      c.beginPath(); c.arc(mid[0], mid[1], 8, 0, TAU);
+      c.strokeStyle = 'rgba(240,184,96,.5)'; c.lineWidth = 1; c.stroke();
+    }
+
+    /* 边名（hover 时浮出） */
+    if (HOVER === e.id) {
+      c.font = '8px ' + TYPE.mono;
+      c.fillStyle = 'rgba(220,235,247,.8)';
+      c.textAlign = 'center';
+      c.fillText(e.id + ' ' + e.name, mid[0], mid[1] - 12);
+      c.textAlign = 'left';
+    }
+
+    /* 切断 3 秒后浮现 Δerr */
+    if (cut && S.T - (e.cutAt || 0) > 3) {
+      c.font = '8px ' + TYPE.mono;
+      c.fillStyle = 'rgba(240,184,96,.8)';
+      const mx = mid[0], my = mid[1] + (Math.sin(t * 1.4 + EDGES.indexOf(e)) * 0.6) + 18;
+      c.textAlign = 'center';
+      c.fillText('Δerr +0.' + String(Math.round(e.dErr * 1000)).padStart(3, '0'), mx, my);
+      c.textAlign = 'left';
+    }
+  });
+
+  /* 六个节点 */
+  NODES.forEach((n, i) => {
+    const [x, y] = nodePos(i);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.1);
+    c.beginPath(); c.arc(x, y, 7, 0, TAU);
+    c.fillStyle = 'rgba(6,14,26,.85)'; c.fill();
+    c.strokeStyle = 'rgba(143,227,240,.42)'; c.lineWidth = 1; c.stroke();
+    const d = 3 + pulse * 1.3;
+    c.beginPath(); c.arc(x, y, d, 0, TAU);
+    c.fillStyle = 'rgba(191,227,242,' + (0.55 + pulse * 0.4) + ')'; c.fill();
+    c.font = '8px ' + TYPE.sans;
+    c.fillStyle = 'rgba(220,235,247,.5)';
+    c.textAlign = 'center';
+    const lx = x + Math.cos(n.ang * Math.PI / 180) * 20;
+    const ly = y + Math.sin(n.ang * Math.PI / 180) * 20 + 3;
+    c.fillText(n.label, lx, ly);
+    c.textAlign = 'left';
+  });
+}
+
+/* 每条边当前的调制强度（给粒子流速用） */
+function edgeStrength(e) {
+  switch (e.id) {
+    case 'E1': return clamp(1 - S.energy / 1.6, 0, 1);
+    case 'E2': return S.horizon / 6;
+    case 'E3': return S.explore / 0.35;
+    case 'E4': return S.arousal;
+    case 'E5': return S.temp / 0.4;
+    case 'E6': return clamp(S.memory % 200 / 200, 0, 1) * 0.6 + 0.3;
+    case 'E7': return Math.abs(S.valence);
+  }
+  return 0.4;
+}
+
+/* ---------------- 中环：P0–P6（每段不同语义） ---------------- */
+function drawMid(c, t) {
+  const rxm = (L.rx1 + L.rx2) / 2, rym = (L.ry1 + L.ry2) / 2;
+  const span = 51.4, gap = 4, start0 = -90 - span / 2 + 3;
+  ARCS.forEach((arc, i) => {
+    const a0 = start0 + i * (span + gap);
+    const a1 = a0 + span;
+    const sealed = arc.sem === 'sealed';
+    const health = sealed ? 0.15 : clamp(0.55 + 0.45 * Math.sin(t * 0.13 + i * 1.7), 0.15, 1);
+    const col = sealed ? '126,155,181'
+      : health > 0.8 ? '127,224,176'
+      : health > 0.55 ? '79,168,224'
+      : health > 0.35 ? '240,184,96' : '232,112,90';
+
+    /* 弧身 */
+    const th = arc.sem === 'converge' ? 1 + 3.2 * (0.4 + 0.6 * Math.sin(t * 0.2 + 2)) : 2.4;
+    c.beginPath();
+    c.arc(L.cx, L.cy, rxm, a0 * Math.PI / 180, a1 * Math.PI / 180);
+    c.strokeStyle = 'rgba(' + col + ',' + (sealed ? 0.12 : 0.10 + health * 0.16) + ')';
+    c.lineWidth = th; c.stroke();
+
+    /* 语义动画 */
+    const rad = a => a * Math.PI / 180;
+    if (arc.sem === 'search') {
+      /* P0 搜索状游走 → 找到后向内塌缩 */
+      for (let k = 0; k < 5; k++) {
+        const ph = t * 0.6 + k * 1.3;
+        const wander = (Math.sin(ph * 2.1 + k) * 0.5 + 0.5);
+        const aa = a0 + 4 + (span - 8) * (k / 4);
+        const rr2 = rxm + 12 * wander - (Math.sin(ph * 0.7) > 0.85 ? 12 : 0);
+        c.beginPath();
+        c.arc(L.cx + Math.cos(rad(aa)) * rr2, L.cy + Math.sin(rad(aa)) * rym / rxm * rr2, 1.2, 0, TAU);
+        c.fillStyle = 'rgba(' + col + ',.7)'; c.fill();
+      }
+    } else if (arc.sem === 'parallel') {
+      /* P1 两条并行流，距离 = 预测误差 */
+      const sep = 2 + S.err * 90;
+      [1, -1].forEach(sgn => {
+        c.beginPath();
+        c.arc(L.cx, L.cy, rxm + sgn * sep, a0 * Math.PI / 180, a1 * Math.PI / 180);
+        c.strokeStyle = 'rgba(' + col + ',.4)'; c.lineWidth = 1; c.stroke();
+      });
+      for (let k = 0; k < 4; k++) {
+        const kk = ((t * 0.16 + k / 4) % 1);
+        const aa = a0 + span * kk;
+        [1, -1].forEach(sgn => {
+          c.beginPath();
+          c.arc(L.cx + Math.cos(rad(aa)) * (rxm + sgn * sep), L.cy + Math.sin(rad(aa)) * (rym + sgn * sep), 1.5, 0, TAU);
+          c.fillStyle = 'rgba(191,227,242,.85)'; c.fill();
+        });
+      }
+    } else if (arc.sem === 'converge') {
+      /* P2 收束成越来越细的一束 */
+      for (let k = 0; k < 6; k++) {
+        const kk = k / 5;
+        const aa = a0 + span * (0.5 + 0.5 * Math.sin(t * 0.3 + k));
+        const spread = 9 * (1 - kk);
+        c.beginPath();
+        c.arc(L.cx + Math.cos(rad(aa)) * (rxm + spread), L.cy + Math.sin(rad(aa)) * (rym + spread), 1.1, 0, TAU);
+        c.fillStyle = 'rgba(' + col + ',' + (0.25 + kk * 0.5) + ')'; c.fill();
+      }
+    } else if (arc.sem === 'split') {
+      /* P3 细分成越多的子段 = 专家越多，亮度不均 */
+      const nsub = 3 + Math.floor((Math.sin(t * 0.09) * 0.5 + 0.5) * 5);
+      for (let k = 0; k < nsub; k++) {
+        const s0 = a0 + (span / nsub) * k + 0.4;
+        const s1 = a0 + (span / nsub) * (k + 1) - 0.4;
+        const bri = 0.10 + 0.5 * Math.abs(Math.sin(k * 2.3 + t * 0.4));
+        c.beginPath();
+        c.arc(L.cx, L.cy, rxm + 4, s0 * Math.PI / 180, s1 * Math.PI / 180);
+        c.strokeStyle = 'rgba(' + col + ',' + bri + ')'; c.lineWidth = 1; c.stroke();
+      }
+    } else if (arc.sem === 'pulse') {
+      /* P4 周期性脉冲波从一端扫到另一端（睡眠相位） */
+      const ph = (t * 0.11) % 1;
+      const aa = a0 + span * ph;
+      const g = c.createLinearGradient(
+        L.cx + Math.cos(rad(aa - 8)) * rxm, L.cy + Math.sin(rad(aa - 8)) * rym,
+        L.cx + Math.cos(rad(aa)) * rxm, L.cy + Math.sin(rad(aa)) * rym);
+      g.addColorStop(0, 'rgba(' + col + ',0)');
+      g.addColorStop(1, 'rgba(' + col + ',.55)');
+      c.beginPath();
+      c.arc(L.cx, L.cy, rxm, (aa - 10) * Math.PI / 180, aa * Math.PI / 180);
+      c.strokeStyle = g; c.lineWidth = 4; c.stroke();
+    } else if (arc.sem === 'shift') {
+      /* P5 偶发整体位移一格 + 两个诱饵点 */
+      const shift = (S.rewriteT > 0.4 ? 1 : 0) * (span / 6);
+      c.beginPath();
+      c.arc(L.cx, L.cy, rxm, (a0 + shift) * Math.PI / 180, (a1 + shift) * Math.PI / 180);
+      c.strokeStyle = 'rgba(' + col + ',.5)'; c.lineWidth = 2.4; c.stroke();
+      /* 诱饵对 */
+      const by = S.rewriteT > 0.4 ? 1 : 0;
+      [['semantic', 0.32], ['gradient', 0.68]].forEach(([nm, pos], k) => {
+        const aa = a0 + span * pos;
+        const bx = L.cx + Math.cos(rad(aa)) * (rxm + 9);
+        const byy = L.cy + Math.sin(rad(aa)) * (rym + 9);
+        const bite = by && k === 0 ? 1 : 0;
+        c.beginPath(); c.arc(bx + (bite ? 2 : 0), byy, 2.6, 0, TAU);
+        c.fillStyle = bite ? 'rgba(232,112,90,.95)' : 'rgba(240,184,96,.35)';
+        c.fill();
+        c.font = '6.5px ' + TYPE.mono;
+        c.fillStyle = 'rgba(126,155,181,.55)';
+        c.textAlign = 'center';
+        c.fillText(nm, bx, byy - 6);
+        c.textAlign = 'left';
+      });
+    } else if (arc.sem === 'sealed') {
+      /* P6 封存：灰 + 封条 + SEALED —— 不许假装它还活着 */
+      c.beginPath();
+      c.arc(L.cx, L.cy, rxm, a0 * Math.PI / 180, a1 * Math.PI / 180);
+      c.strokeStyle = 'rgba(126,155,181,.16)'; c.lineWidth = 13; c.stroke();
+      /* 封存的斜纹底 */
+      c.save();
+      c.beginPath();
+      c.arc(L.cx, L.cy, rxm, a0 * Math.PI / 180, a1 * Math.PI / 180);
+      c.strokeStyle = 'rgba(126,155,181,.10)'; c.lineWidth = 11;
+      c.setLineDash([2, 6]); c.stroke(); c.restore();
+      /* 遗忘曲线残留亮点（越来越暗） */
+      for (let k = 0; k < 7; k++) {
+        const aa = a0 + 3 + (span - 6) * (k / 6);
+        const dim = Math.pow(0.72, k);
+        c.beginPath();
+        c.arc(L.cx + Math.cos(rad(aa)) * rxm, L.cy + Math.sin(rad(aa)) * rym, 1.5, 0, TAU);
+        c.fillStyle = 'rgba(220,235,247,' + (0.32 * dim) + ')'; c.fill();
+      }
+      /* 琥珀封条 */
+      c.beginPath();
+      c.arc(L.cx, L.cy, rxm, a0 * Math.PI / 180, a1 * Math.PI / 180);
+      c.strokeStyle = 'rgba(240,184,96,.42)'; c.lineWidth = 1.4; c.stroke();
+      /* 封条上的斜纹 */
+      for (let k = 1; k < 5; k++) {
+        const aa = a0 + span * k / 5;
+        const px = L.cx + Math.cos(rad(aa)) * rxm, py = L.cy + Math.sin(rad(aa)) * rym;
+        c.beginPath();
+        c.moveTo(px - 2, py - 3); c.lineTo(px + 2, py + 3);
+        c.strokeStyle = 'rgba(240,184,96,.35)'; c.lineWidth = 1; c.stroke();
+      }
+      /* SEALED 小字 + 一个 descope 徽章 */
+      const ma = a0 + span / 2;
+      const sx = L.cx + Math.cos(rad(ma)) * (rxm + 20);
+      const sy = L.cy + Math.sin(rad(ma)) * (rym + 20);
+      c.save();
+      c.translate(sx, sy);
+      c.rotate(ma + Math.PI / 2);
+      c.font = '7.5px ' + TYPE.mono;
+      c.fillStyle = 'rgba(240,184,96,.8)';
+      c.textAlign = 'center';
+      c.fillText('SEALED', 0, 3);
+      c.beginPath();
+      c.arc(0, 12, 3.4, 0, TAU);
+      c.strokeStyle = 'rgba(126,155,181,.7)'; c.lineWidth = 1.2; c.stroke();
+      c.beginPath(); c.moveTo(-3.4, 12); c.lineTo(3.4, 12);
+      c.strokeStyle = 'rgba(126,155,181,.7)'; c.stroke();
+      c.restore();
+    }
+
+    /* 弧标签 */
+    const ma = a0 + span / 2;
+    const lx = L.cx + Math.cos(rad(ma)) * (rxm - 16);
+    const ly = L.cy + Math.sin(rad(ma)) * (rym - 16);
+    c.font = '7.5px ' + TYPE.mono;
+    c.fillStyle = sealed ? 'rgba(126,155,181,.45)' : 'rgba(220,235,247,.5)';
+    c.textAlign = 'center';
+    c.fillText(arc.id, lx, ly + 2.5);
+    c.textAlign = 'left';
+
+    /* 徽章（七弧的弧段编号用形状区分 §2） */
+    if (!sealed) {
+      c.beginPath();
+      c.arc(L.cx + Math.cos(rad(ma)) * (rxm + 8), L.cy + Math.sin(rad(ma)) * (rym + 8), 2.2, 0, TAU);
+      c.fillStyle = arc.badge === 'closed' ? 'rgba(127,224,176,.6)' : 'rgba(240,184,96,.6)';
+      c.fill();
+    }
+  });
+}
+
+/* ---------------- 外环：VFE 等值线 + 两根辐条 + κ 桥 ---------------- */
+function drawOuter(c, t) {
+  /* 3–5 条自由能等值线；F 下降时整体内收一次。画在 P 环之外，避免和七弧糊在一起 */
+  const nC = 4;
+  const shrink = 1 - 0.035 * Math.max(0, S.fDropT);
+  for (let i = 0; i < nC; i++) {
+    const base = 1.155 + i * 0.058;
+    c.beginPath();
+    for (let k = 0; k <= 72; k++) {
+      const a = k / 72 * TAU;
+      const wob = Math.sin(a * 3 + t * 0.11 + i * 1.9) * 4 + Math.sin(a * 5 - t * 0.07) * 2;
+      const rx = (L.rx1 * base + wob) * shrink;
+      const ry = (L.ry1 * base + wob) * shrink;
+      const x = L.cx + Math.cos(a) * rx, y = L.cy + Math.sin(a) * ry;
+      k ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.closePath();
+    c.strokeStyle = 'rgba(143,227,240,' + (0.115 - i * 0.018) + ')';
+    c.lineWidth = 1; c.stroke();
+  }
+
+  /* F 拆成两根辐条：accuracy（青） + complexity（琥珀），长度和 = F */
+  const sum = Math.max(1e-6, S.accuracy + S.complexity);
+  const full = 92;
+  const la = (S.accuracy / sum) * full, lc = (S.complexity / sum) * full;
+  const ry0 = L.cy + L.ry1 * 0.55;
+  const ax0 = L.cx - L.rx1 * 0.86, ax1 = ax0 - la;
+  const cx0 = L.cx + L.rx1 * 0.86, cx1 = cx0 + lc;
+
+  c.lineCap = 'round';
+  c.beginPath(); c.moveTo(ax0, ry0); c.lineTo(ax1, ry0);
+  c.strokeStyle = 'rgba(143,227,240,.55)'; c.lineWidth = 2; c.stroke();
+  c.beginPath(); c.moveTo(cx0, ry0); c.lineTo(cx1, ry0);
+  c.strokeStyle = 'rgba(240,184,96,.55)'; c.lineWidth = 2; c.stroke();
+  c.lineCap = 'butt';
+
+  c.font = '7.5px ' + TYPE.mono;
+  c.textAlign = 'right';
+  c.fillStyle = 'rgba(143,227,240,.7)';
+  c.fillText('accuracy ' + S.accuracy.toFixed(4), ax1 - 4, ry0 - 5);
+  c.textAlign = 'left';
+  c.fillStyle = 'rgba(240,184,96,.7)';
+  c.fillText('complexity ' + S.complexity.toFixed(4), cx1 + 4, ry0 - 5);
+  c.fillStyle = 'rgba(220,235,247,.55)';
+  c.textAlign = 'center';
+  c.fillText('F ' + S.F.toFixed(4), (ax0 + cx0) / 2, ry0 - 5);
+
+  /* 外环自转的刻度 */
+  const rot = t * TAU / 90;
+  for (let i = 0; i < 36; i++) {
+    const a = rot + i * TAU / 36;
+    const long = i % 3 === 0;
+    const k = L.ry1 / L.rx1;
+    const r0 = L.rx1 * 1.315, r1 = r0 + (long ? 7 : 3);
+    c.beginPath();
+    c.moveTo(L.cx + Math.cos(a) * r0, L.cy + Math.sin(a) * r0 * k);
+    c.lineTo(L.cx + Math.cos(a) * r1, L.cy + Math.sin(a) * r1 * k);
+    c.strokeStyle = 'rgba(143,227,240,' + (long ? .22 : .10) + ')';
+    c.lineWidth = 1; c.stroke();
+  }
+
+  /* κ 桥：nat 与焦耳永不混账，一个菱形节点 */
+  const ka = -Math.PI * 0.78;
+  const kx = L.cx + Math.cos(ka) * L.rx1 * 1.30, ky = L.cy + Math.sin(ka) * L.ry1 * 1.30;
+  const ex = L.cx + Math.cos(ka) * L.rx1 * 1.52, ey = L.cy + Math.sin(ka) * L.ry1 * 1.52;
+  c.beginPath(); c.moveTo(kx, ky); c.lineTo(ex, ey);
+  c.strokeStyle = 'rgba(143,227,240,.18)'; c.lineWidth = 1; c.stroke();
+  c.beginPath();
+  c.moveTo(kx, ky - 6); c.lineTo(kx + 6, ky); c.lineTo(kx, ky + 6); c.lineTo(kx - 6, ky); c.closePath();
+  c.fillStyle = 'rgba(8,18,32,.95)'; c.fill();
+  c.strokeStyle = 'rgba(143,227,240,.5)'; c.lineWidth = 1; c.stroke();
+  c.font = '7px ' + TYPE.mono; c.textAlign = 'center';
+  c.fillStyle = 'rgba(191,227,242,.85)';
+  c.fillText('κ', kx, ky + 2.5);
+  c.fillStyle = 'rgba(143,227,240,.45)';
+  c.fillText('E ' + S.Ej.toFixed(1) + ' J', ex + 16, ey + 2.5);
+  c.textAlign = 'left';
+}
+/* ============================================================================
+   8 · 岩芯柱：五层架构，能量 = 认知深度计（§7）
+   ============================================================================ */
+function drawCore(c, t) {
+  const x = L.coreX, y = L.coreY, w = L.coreW, h = L.coreH;
+  const lh = h / 5;
+
+  /* 外壳 */
+  rr(c, x, y, w, h, 6);
+  c.fillStyle = 'rgba(255,255,255,.02)'; c.fill();
+  c.strokeStyle = 'rgba(143,227,240,.14)'; c.lineWidth = 1; c.stroke();
+
+  const litUpTo = S.starving ? 2 : Math.max(2, S.activeLayer);
+
+  for (let i = 0; i < 5; i++) {
+    const ly = y + h - (i + 1) * lh;
+    const lit = i < litUpTo;
+    const dim = i === litUpTo - 1 && S.starving ? 0.55 : (lit ? 1 : 0.13);
+    c.save();
+    c.beginPath(); c.rect(x + 1, ly + 1, w - 2, lh - 2); c.clip();
+    if (lit) {
+      const lg = c.createLinearGradient(x, ly, x + w, ly + lh);
+      lg.addColorStop(0, 'rgba(143,227,240,' + (0.05 * dim) + ')');
+      lg.addColorStop(1, 'rgba(79,168,224,' + (0.02 * dim) + ')');
+      c.fillStyle = lg; c.fillRect(x + 1, ly + 1, w - 2, lh - 2);
+    }
+    c.globalAlpha = dim;
+
+    if (i === 0) {
+      /* 基座：一条横向的能量曲线刻痕 */
+      c.beginPath();
+      for (let k = 0; k <= 20; k++) {
+        const px = x + 4 + k * (w - 8) / 20;
+        const py = ly + lh * 0.62 + Math.sin(k * 0.9 + t * 0.6) * 4.5;
+        k ? c.lineTo(px, py) : c.moveTo(px, py);
+      }
+      c.strokeStyle = 'rgba(143,227,240,.7)'; c.lineWidth = 1.2; c.stroke();
+      for (let k = 0; k < 5; k++) {
+        c.beginPath();
+        c.moveTo(x + 6 + k * 10, ly + lh - 8); c.lineTo(x + 6 + k * 10, ly + lh - 3);
+        c.strokeStyle = 'rgba(143,227,240,.25)'; c.stroke();
+      }
+    } else if (i === 1) {
+      /* 预测-代谢：5 个小钟形（σ 分布） */
+      for (let k = 0; k < 5; k++) {
+        const cx0 = x + 9 + k * (w - 18) / 4;
+        const sg = 3 + (k % 3) * 2.2 + Math.sin(t * 0.3 + k) * 0.5;
+        c.beginPath();
+        for (let s = -8; s <= 8; s += 1) {
+          const py = ly + lh * 0.55 - Math.exp(-(s * s) / (2 * sg * sg)) * lh * 0.26;
+          const px = cx0 + s;
+          s === -8 ? c.moveTo(px, py) : c.lineTo(px, py);
+        }
+        c.strokeStyle = 'rgba(79,168,224,.55)'; c.lineWidth = 1; c.stroke();
+      }
+    } else if (i === 2) {
+      /* VFE：青/琥珀双色细条纹交替 */
+      for (let k = 0; k < 12; k++) {
+        const px = x + 4 + k * (w - 8) / 12;
+        c.beginPath();
+        c.moveTo(px, ly + 6); c.lineTo(px, ly + lh - 6);
+        c.strokeStyle = k % 2 ? 'rgba(240,184,96,.5)' : 'rgba(143,227,240,.5)';
+        c.lineWidth = 2.4; c.stroke();
+      }
+    } else if (i === 3) {
+      /* VFE 生态：正弦 θ₀ + 噪点密度带 ρ */
+      c.beginPath();
+      for (let k = 0; k <= 24; k++) {
+        const px = x + 3 + k * (w - 6) / 24;
+        const py = ly + lh * 0.35 + Math.sin(k * 0.42 + t * 0.5) * 7;
+        k ? c.lineTo(px, py) : c.moveTo(px, py);
+      }
+      c.strokeStyle = 'rgba(143,227,240,.7)'; c.lineWidth = 1.1; c.stroke();
+      for (let k = 0; k < 46; k++) {
+        const px = x + 4 + Math.random() * (w - 8);
+        const py = ly + lh * 0.62 + Math.random() * lh * 0.32;
+        c.beginPath(); c.arc(px, py, Math.random() < .5 ? .6 : 1, 0, TAU);
+        c.fillStyle = 'rgba(191,227,242,' + (0.15 + Math.random() * 0.35) + ')'; c.fill();
+      }
+    } else {
+      /* 六件套：环状纹理 + 7 个缺口位 */
+      c.beginPath(); c.arc(x + w / 2, ly + lh / 2, 17, 0, TAU);
+      c.strokeStyle = 'rgba(127,224,176,.45)'; c.lineWidth = 1; c.stroke();
+      for (let k = 0; k < 7; k++) {
+        const a = k / 7 * TAU + t * 0.03;
+        const gapPx = EDGES[k].on ? 0 : 1;
+        c.beginPath();
+        c.arc(x + w / 2, ly + lh / 2, 12, a, a + 0.62 - gapPx * 0.3);
+        c.strokeStyle = EDGES[k].on ? 'rgba(143,227,240,.55)' : 'rgba(240,184,96,.6)';
+        c.lineWidth = 1.6; c.stroke();
+      }
+    }
+    c.restore();
+
+    /* 段间短线（左右各留 6px，不画满） */
+    if (i < 4) {
+      c.beginPath();
+      c.moveTo(x + 6, ly); c.lineTo(x + w - 6, ly);
+      c.strokeStyle = 'rgba(143,227,240,.10)'; c.lineWidth = 1; c.stroke();
+    }
+    /* 层名（竖排太挤，只在 hover 层画） */
+  }
+
+  /* 2px 游标：她现在的工作层 */
+  const curY = y + h - litUpTo * lh + Math.sin(t * 0.35) * 4;
+  c.beginPath(); c.moveTo(x - 4, curY); c.lineTo(x + w + 4, curY);
+  c.strokeStyle = 'rgba(240,184,96,.75)'; c.lineWidth = 2; c.stroke();
+  c.beginPath(); c.arc(x + w + 8, curY, 2, 0, TAU);
+  c.fillStyle = 'rgba(240,184,96,.9)'; c.fill();
+
+  /* 层名（右侧极小的竖标） */
+  c.save();
+  c.translate(x + w + 22, y + h);
+  c.rotate(-Math.PI / 2);
+  c.font = '7px ' + TYPE.mono;
+  c.fillStyle = 'rgba(126,155,181,.4)';
+  c.textAlign = 'left';
+  c.fillText('CORE SAMPLE · 5', 4, 0);
+  c.restore();
+
+  /* 底部小字 */
+  c.font = '7px ' + TYPE.mono;
+  c.fillStyle = 'rgba(127,224,176,.55)';
+  c.textAlign = 'center';
+  c.fillText('26 TESTS', x + w / 2, y + h + 12);
+  c.fillText('GREEN', x + w / 2, y + h + 21);
+  c.fillStyle = 'rgba(126,155,181,.45)';
+  c.fillText(S.starving ? 'BASE ONLY' : 'L' + litUpTo + '/5', x + w / 2, y - 6);
+  c.textAlign = 'left';
+}
+
+/* ============================================================================
+   9 · 对照台 §9.4：五格并排，真情绪 vs 零件之和
+   ============================================================================ */
+const CTRL = [
+  { k: 'emotion', name: '真情绪', en: 'MULT', col: '#4FA8E0' },
+  { k: 'no_emotion', name: '断边', en: 'CUT', col: '#7E9BB5' },
+  { k: 'random_wiring', name: '随机接线', en: 'RAND', col: '#7E9BB5' },
+  { k: 'permutation', name: '置换拓扑', en: 'PERM', col: '#7E9BB5' },
+  { k: 'additive', name: '加性独立', en: 'ADD', col: '#7E9BB5' }
+];
+const CTRL_H = {};
+CTRL.forEach(o => CTRL_H[o.k] = new Float32Array(40).fill(0.1));
+
+function drawStrip(c, t) {
+  if (!L.stripH) return;
+  const y = L.stripY, h = L.stripH, w = L.W;
+  const x0 = 18, wAll = w - 36;
+  c.save();
+  /* 一条水平带，比背景稍暗 */
+  c.fillStyle = 'rgba(5,12,22,.62)';
+  c.fillRect(x0, y, wAll, h);
+  c.strokeStyle = 'rgba(143,227,240,.10)';
+  c.strokeRect(x0 + .5, y + .5, wAll - 1, h - 1);
+
+  const cw = wAll / 5;
+  const vals = [
+    S.err * 0.62,
+    S.err * 2.02,
+    S.err * 2.14,
+    S.err * 1.88,
+    S.err * 1.74
+  ];
+  CTRL.forEach((o, i) => {
+    const cx0 = x0 + i * cw;
+    const cxs = cx0 + 12;
+    const cwid = cw - 30;
+    const hist = CTRL_H[o.k];
+    let mn = 1e9, mx = -1e9;
+    for (let k = 0; k < 40; k++) { if (hist[k] < mn) mn = hist[k]; if (hist[k] > mx) mx = hist[k]; }
+    const rng = Math.max(1e-4, mx - mn);
+    if (i > 0) {
+      c.beginPath();
+      c.moveTo(cx0, y + 10); c.lineTo(cx0, y + h - 10);
+      c.strokeStyle = 'rgba(143,227,240,.07)'; c.lineWidth = 1; c.stroke();
+    }
+    c.beginPath();
+    for (let k = 0; k < 40; k++) {
+      const px = cxs + k * cwid / 39;
+      const py = y + h - 17 - ((hist[k] - mn) / rng) * (h - 30);
+      k ? c.lineTo(px, py) : c.moveTo(px, py);
+    }
+    c.strokeStyle = o.col; c.lineWidth = i === 0 ? 1.5 : 1;
+    c.globalAlpha = i === 0 ? .95 : .45;
+    c.stroke(); c.globalAlpha = 1;
+
+    /* 名 + 英文 */
+    c.font = '8px ' + TYPE.sans;
+    c.fillStyle = i === 0 ? 'rgba(220,235,247,.85)' : 'rgba(126,155,181,.6)';
+    c.fillText(o.name, cxs, y + h - 6);
+    c.font = '6.5px ' + TYPE.mono;
+    c.fillStyle = 'rgba(126,155,181,.35)';
+    c.fillText(o.en, cxs + 34, y + h - 6);
+    /* 数 */
+    c.font = '8px ' + TYPE.mono;
+    c.fillStyle = i === 0 ? 'rgba(143,227,240,.9)' : 'rgba(126,155,181,.55)';
+    c.textAlign = 'right';
+    c.fillText(vals[i].toFixed(3), cx0 + cw - 12, y + 13);
+    c.textAlign = 'left';
+  });
+
+  /* Δ 标注：整合打败零件之和的唯一视觉证据 */
+  const d = vals[4] - vals[0];
+  c.font = '7.5px ' + TYPE.mono;
+  c.fillStyle = 'rgba(240,184,96,.75)';
+  c.textAlign = 'right';
+  c.fillText('Δ ' + (d > 0 ? '+' : '') + d.toFixed(3) + ' 整合 vs 零件之和', x0 + wAll - 10, y + h - 6);
+  c.textAlign = 'left';
+  c.restore();
+}
+function pushCtrl() {
+  CTRL.forEach((o, i) => {
+    const v = (i === 0 ? S.err * 0.62 : S.err * (1.7 + i * 0.16)) + nz() * 0.002;
+    const h = CTRL_H[o.k]; h.copyWithin(0, 1); h[39] = v;
+  });
+}
+/* ============================================================================
+   10 · 星图框（C）—— 族谱层 + 星云层 + 疑惑三级形态
+   ============================================================================ */
+const smap = document.getElementById('starmap');
+const mctx = smap.getContext('2d');
+const MAP = { W: 340, H: 340, dpr: 1, zoom: 1, hover: null, paused: false, big: false };
+const NEB = { stars: [], collapse: 0, tgt: null, spin: 0, fade: 0.10 };
+
+/* 星点光晕精灵：一次生成，逐帧只 drawImage —— 96 颗星不再每帧造 96 个渐变 */
+const GLOW = [];
+(function makeGlow() {
+  const hues = [188, 200, 212, 178, 222, 195];
+  for (let i = 0; i < 6; i++) {
+    const size = 26;
+    const cc = document.createElement('canvas');
+    cc.width = cc.height = size;
+    const g = cc.getContext('2d');
+    const rg = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    rg.addColorStop(0, 'hsla(' + hues[i] + ',68%,80%,1)');
+    rg.addColorStop(0.30, 'hsla(' + hues[i] + ',68%,72%,0.32)');
+    rg.addColorStop(1, 'hsla(' + hues[i] + ',68%,72%,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, size, size);
+    GLOW.push(cc);
+  }
+})();
+
+function resizeMap() {
+  MAP.dpr = Math.min(2, window.devicePixelRatio || 1);
+  const r = smap.getBoundingClientRect();
+  MAP.W = Math.max(200, r.width || 340); MAP.H = Math.max(200, r.height || 340);
+  smap.width = Math.round(MAP.W * MAP.dpr);
+  smap.height = Math.round(MAP.H * MAP.dpr);
+  mctx.setTransform(MAP.dpr, 0, 0, MAP.dpr, 0, 0);
+}
+
+function lightNebulaStar() {
+  if (NEB.stars.length > 26) return;
+  NEB.stars.push({ x: 0.5 + nz() * 0.26, y: 0.5 + nz() * 0.26, born: S.T, life: 0 });
+}
+function collapseNebula() {
+  if (!NEB.stars.length) { NEB.collapse = 0; return; }
+  NEB.collapse = 1;
+  NEB.tgt = { x: 0.5 + nz() * 0.1, y: 0.5 + nz() * 0.1 };
+}
+function nebulaCollapsed() {
+  /* 思考的产物变成了族谱里的一颗星 */
+  if (NEB.tgt) {
+    const par = currentStar();
+    STARS.push({
+      id: 'A' + (STARS.length + 400), gen: par.gen + 6,
+      x: clamp(NEB.tgt.x, .12, .88), y: clamp(NEB.tgt.y, .12, .88),
+      lin: par.lin, bal: 0.6 + Math.random(), parent: par,
+      alive: true, elite: false, blink: Math.random() * TAU, fresh: 1
+    });
+    S.gen++;
+  }
+  NEB.stars.length = 0;
+  NEB.tgt = null;
+  NEB.collapse = 0;
+}
+
+function drawMap(c, t, dt) {
+  const W = MAP.W, H = MAP.H;
+  c.clearRect(0, 0, W, H);
+
+  /* 底 */
+  const g = c.createRadialGradient(W * 0.5, H * 0.42, 10, W * 0.5, H * 0.5, W * 0.75);
+  g.addColorStop(0, 'rgba(10,22,38,.9)');
+  g.addColorStop(1, 'rgba(4,9,17,.96)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+
+  const pad = 26;
+  const inner = { x: pad, y: pad, w: W - pad * 2, h: H - pad * 2 };
+
+  /* 24 刻度（舷窗） */
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * TAU;
+    const long = i % 6 === 0;
+    const r0 = W * 0.5 - 4, r1 = r0 - (long ? 7 : 3);
+    c.beginPath();
+    c.moveTo(W / 2 + Math.cos(a) * r0, H / 2 + Math.sin(a) * r0);
+    c.lineTo(W / 2 + Math.cos(a) * r1, H / 2 + Math.sin(a) * r1);
+    c.strokeStyle = 'rgba(143,227,240,' + (long ? .3 : .12) + ')';
+    c.lineWidth = 1; c.stroke();
+  }
+  /* 四角坐标字母 */
+  c.font = '8px ' + TYPE.mono;
+  c.fillStyle = 'rgba(126,155,181,.35)';
+  c.fillText('ρ', 9, 17); c.textAlign = 'right';
+  c.fillText('σ', W - 9, 17); c.textAlign = 'left';
+  c.fillText('g', 9, H - 9); c.textAlign = 'right';
+  c.fillText('t', W - 9, H - 9); c.textAlign = 'left';
+
+  /* ---------- 族谱层 ---------- */
+  const thinkA = S.thinking ? 0.15 : 1;
+  c.save();
+  c.globalAlpha = thinkA;
+  const sc = S.thinking ? 0.94 : 1;
+  c.translate(W / 2, H / 2); c.scale(sc * MAP.zoom, sc * MAP.zoom); c.translate(-W / 2, -H / 2);
+
+  /* parent 连线：只连三代以内 */
+  STARS.forEach(s => {
+    if (!s.parent) return;
+    const a = s, b = s.parent;
+    const genGap = Math.abs(a.gen - b.gen);
+    if (genGap > 30) return;
+    const p1 = starPos(a, inner), p2 = starPos(b, inner);
+    c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
+    c.strokeStyle = 'rgba(143,227,240,' + (genGap > 15 ? .04 : .10) + ')';
+    c.lineWidth = .5; c.stroke();
+  });
+
+  /* 星点 */
+  STARS.forEach(s => {
+    const p = starPos(s, inner);
+    const dead = !s.alive;
+    const brightness = dead ? 0.08 : clamp(Math.log(1 + s.bal) / Math.log(2.2), 0.12, 1);
+    const hue = [188, 200, 212, 178, 222, 195][s.lin % 6];
+    const rad = 1.1 + (100 - Math.min(100, s.gen)) * 0.012;
+    const tw = dead ? 0 : 0.75 + 0.25 * Math.sin(t * 1.1 + s.blink);
+
+    if (!dead) {
+      const gsz = rad * 9;
+      c.globalAlpha = brightness * 0.6 * tw;
+      c.drawImage(GLOW[s.lin % 6], p.x - gsz / 2, p.y - gsz / 2, gsz, gsz);
+      c.globalAlpha = 1;
+    }
+    c.beginPath(); c.arc(p.x, p.y, rad, 0, TAU);
+    c.fillStyle = 'hsla(' + hue + ',55%,' + (dead ? 24 : 78) + '%,' + brightness + ')';
+    c.fill();
+
+    /* 精英金环 */
+    if (s.elite && !dead) {
+      c.beginPath(); c.arc(p.x, p.y, rad + 3.4, 0, TAU);
+      c.strokeStyle = 'rgba(240,184,96,.4)'; c.lineWidth = 1; c.stroke();
+    }
+    /* 淘汰：不消失，降到 8% 并停止闪烁 */
+    if (dead) {
+      c.beginPath(); c.arc(p.x, p.y, rad * 0.8, 0, TAU);
+      c.fillStyle = 'hsla(' + hue + ',20%,50%,.16)'; c.fill();
+    }
+    s.fresh = Math.max(0, (s.fresh || 0) - dt * 0.0004);
+  });
+
+  /* 当前个体：22px 细环 + 两个缺口在缓慢转动 */
+  const cur = currentStar();
+  if (cur) {
+    const p = starPos(cur, inner);
+    const R = 11;
+    for (let k = 0; k < 2; k++) {
+      const a0 = t * 0.16 + k * Math.PI;
+      c.beginPath(); c.arc(p.x, p.y, R, a0, a0 + Math.PI * 0.72);
+      c.strokeStyle = 'rgba(191,227,242,.55)'; c.lineWidth = 1; c.stroke();
+    }
+  }
+  c.restore();
+
+  /* ---------- 星云层 ---------- */
+  const think = S.thinking ? 1 : 0;
+  NEB.fade = lerp(NEB.fade, think ? 1 : 0.10, 0.02);
+  const nA = NEB.fade * (S.doubtShape === 'vortex' ? 0.6 : 1);
+  const spinSpeed = NEB.paused ? 0 : (think ? 0.25 + S.tokenRate * 0.55 : 0.0035) * (S.doubtShape === 'vortex' ? 0.3 : 1);
+  NEB.spin += spinSpeed * dt * 0.001;
+
+  c.save();
+  c.translate(W / 2, H / 2);
+  c.rotate(NEB.spin);
+  const arms = 3;
+  for (let i = 0; i < arms + 1; i++) {
+    const a0 = i / arms * TAU;
+    const wob = i === arms ? 0.6 + 0.4 * Math.sin(t * 0.5) : 1;
+    c.beginPath();
+    for (let k = 0; k <= 40; k++) {
+      const u = k / 40;
+      const r = 8 + u * W * 0.42;
+      const a = a0 + u * 2.4 * wob;
+      const x = Math.cos(a) * r + Math.sin(a * 3 + t * 0.4) * 4 * u;
+      const y = Math.sin(a) * r * 0.92;
+      k ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.strokeStyle = 'rgba(79,168,224,' + (nA * (i === arms ? 0.07 : 0.10)) + ')';
+    c.lineWidth = i === arms ? 1 : 3.5;
+    c.stroke();
+  }
+  /* 中心 */
+  const cg = c.createRadialGradient(0, 0, 0, 0, 0, W * 0.30);
+  cg.addColorStop(0, 'rgba(143,227,240,' + (nA * 0.16) + ')');
+  cg.addColorStop(0.45, 'rgba(79,168,224,' + (nA * 0.07) + ')');
+  cg.addColorStop(1, 'rgba(79,168,224,0)');
+  c.fillStyle = cg;
+  c.beginPath(); c.arc(0, 0, W * 0.30, 0, TAU); c.fill();
+
+  /* 旋臂根部模块代号 */
+  if (think) {
+    c.font = '6px ' + TYPE.mono;
+    c.fillStyle = 'rgba(191,227,242,.5)';
+    ['P1', '⑨', 'P5'].forEach((s, i) => {
+      const a = i / 3 * TAU + NEB.spin;
+      c.fillText(s, Math.cos(a) * 26 - 4, Math.sin(a) * 24);
+    });
+  }
+  c.restore();
+
+  /* 思考中新星（2s 内 0→100% 再落 60%） */
+  NEB.stars.forEach(s => {
+    s.life += dt;
+    const grow = clamp(s.life / 2000, 0, 1);
+    const a = grow < 1 ? grow : 0.6 + 0.4 * Math.exp(-(s.life - 2000) / 2000);
+    let px = W / 2 + (s.x - .5) * W * 0.9, py = H / 2 + (s.y - .5) * H * 0.9;
+    if (NEB.collapse > 0 && NEB.tgt) {
+      const k = 1 - NEB.collapse;
+      px = lerp(px, W / 2 + (NEB.tgt.x - .5) * W * 0.9, 1 - NEB.collapse);
+      py = lerp(py, H / 2 + (NEB.tgt.y - .5) * H * 0.9, 1 - NEB.collapse);
+    }
+    const gg = c.createRadialGradient(px, py, 0, px, py, 9);
+    gg.addColorStop(0, 'rgba(255,255,255,' + (0.9 * a) + ')');
+    gg.addColorStop(1, 'rgba(191,227,242,0)');
+    c.fillStyle = gg; c.beginPath(); c.arc(px, py, 9, 0, TAU); c.fill();
+    c.beginPath(); c.arc(px, py, 1.4, 0, TAU);
+    c.fillStyle = 'rgba(255,255,255,' + a + ')'; c.fill();
+  });
+
+  /* 塌缩收束 400ms */
+  if (NEB.collapse > 0) {
+    NEB.collapse -= dt / 400;
+    if (NEB.collapse <= 0) nebulaCollapsed();
+  }
+
+  /* ---------- 疑惑三级形态 ---------- */
+  drawDoubtMap(c, t, W, H);
+
+  /* 悬停提示 */
+  if (MAP.hover) {
+    const p = starPos(MAP.hover, inner);
+    const txt = MAP.hover.id + ' · G' + MAP.hover.gen + ' · bal ' + MAP.hover.bal.toFixed(2) +
+      ' · ' + ('0x' + hash32(MAP.hover.id).toString(16).slice(0, 6));
+    c.font = '7.5px ' + TYPE.mono;
+    const w = c.measureText(txt).width + 10;
+    const bx = clamp(p.x - w / 2, 4, W - w - 4), by = clamp(p.y - 20, 14, H - 6);
+    c.fillStyle = 'rgba(4,10,18,.92)';
+    c.fillRect(bx, by - 9, w, 13);
+    c.strokeStyle = 'rgba(143,227,240,.25)'; c.lineWidth = 1;
+    c.strokeRect(bx + .5, by - 8.5, w - 1, 12);
+    c.fillStyle = 'rgba(220,235,247,.85)';
+    c.fillText(txt, bx + 5, by);
+  }
+}
+function starPos(s, inner) {
+  return { x: inner.x + s.x * inner.w, y: inner.y + s.y * inner.h };
+}
+
+function drawDoubtMap(c, t, W, H) {
+  if (S.doubtShape === 'none' && S.doubtResolve <= 0) return;
+  const cx = W / 2, cy = H / 2;
+  c.save();
+  if (S.doubtShape === 'fog') {
+    for (let i = 0; i < 5; i++) {
+      const r = W * (0.12 + i * 0.045);
+      const gg = c.createRadialGradient(cx + Math.sin(t * 0.2 + i) * 6, cy - 4 + i * 3, 0, cx, cy, r);
+      gg.addColorStop(0, 'rgba(79,168,224,.10)');
+      gg.addColorStop(1, 'rgba(79,168,224,0)');
+      c.fillStyle = gg;
+      c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.fill();
+    }
+  } else if (S.doubtShape === 'ring') {
+    const R = W * 0.19;
+    const gap = 40 * Math.PI / 180, rot = t * TAU / 8;
+    c.beginPath(); c.arc(cx, cy, R, rot + gap / 2, rot + TAU - gap / 2);
+    c.strokeStyle = 'rgba(143,227,240,.45)'; c.lineWidth = 1; c.stroke();
+    /* 缺口两端的断点，像差一点就能接上 */
+    [rot + gap / 2, rot + TAU - gap / 2].forEach(a => {
+      c.beginPath(); c.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 2, 0, TAU);
+      c.fillStyle = 'rgba(191,227,242,.6)'; c.fill();
+    });
+    /* 雾的残余 */
+    const gg = c.createRadialGradient(cx, cy, 0, cx, cy, R * 1.4);
+    gg.addColorStop(0, 'rgba(79,168,224,.06)');
+    gg.addColorStop(1, 'rgba(79,168,224,0)');
+    c.fillStyle = gg; c.beginPath(); c.arc(cx, cy, R * 1.4, 0, TAU); c.fill();
+  } else if (S.doubtShape === 'vortex') {
+    const R = W * 0.16;
+    c.beginPath(); c.arc(cx, cy, R * 0.42, 0, TAU);
+    c.fillStyle = 'rgba(2,6,12,.95)'; c.fill();
+    for (let i = 0; i < 5; i++) {
+      const rr2 = R * (0.5 + i * 0.14);
+      const a0 = t * (1.4 - i * 0.1) + i * 1.9;
+      c.beginPath(); c.arc(cx, cy, rr2, a0, a0 + 2.1);
+      c.strokeStyle = 'rgba(143,227,240,' + (0.30 - i * 0.045) + ')';
+      c.lineWidth = 1 + (4 - i) * 0.3; c.stroke();
+    }
+    c.beginPath(); c.arc(cx, cy, R * 0.42, 0, TAU);
+    c.strokeStyle = 'rgba(240,184,96,.25)'; c.lineWidth = 1; c.stroke();
+  }
+  /* 解决的那一瞬：缺口闭合 + 闪一次 600ms + 向外扩散一圈涟漪 */
+  if (S.doubtResolve > 0) {
+    const k = 1 - S.doubtResolve;
+    const R = W * 0.19;
+    c.beginPath(); c.arc(cx, cy, R * (0.6 + k * 1.6), 0, TAU);
+    c.strokeStyle = 'rgba(191,227,242,' + (S.doubtResolve * 0.55) + ')';
+    c.lineWidth = 1.5; c.stroke();
+    c.beginPath(); c.arc(cx, cy, R, 0, TAU);
+    c.strokeStyle = 'rgba(191,227,242,' + (S.doubtResolve * 0.9) + ')';
+    c.lineWidth = 2; c.stroke();
+  }
+  c.restore();
+}
+
+/* ============================================================================
+   11 · L 带：L1–L4 + 悬在上方的 L5 虚线河流
+   ============================================================================ */
+const lc = document.getElementById('lcanvas');
+const lctx = lc.getContext('2d');
+const LB = { W: 0, H: 0, dpr: 1 };
+
+function resizeLB() {
+  LB.dpr = Math.min(2, window.devicePixelRatio || 1);
+  const r = lc.getBoundingClientRect();
+  LB.W = Math.max(200, r.width); LB.H = Math.max(80, r.height);
+  lc.width = Math.round(LB.W * LB.dpr);
+  lc.height = Math.round(LB.H * LB.dpr);
+  lctx.setTransform(LB.dpr, 0, 0, LB.dpr, 0, 0);
+}
+
+function drawLBand(c, t) {
+  const W = LB.W, H = LB.H;
+  c.clearRect(0, 0, W, H);
+  const riverH = 52;
+  const bandY = riverH, bandH = H - riverH;
+  const W2 = Math.min(W - 44, 1320), x0 = (W - W2) / 2, colW = W2 / 4;
+
+  /* 带底：比页面再暗 4%，像一块铅 */
+  c.fillStyle = 'rgba(4,9,16,.55)';
+  c.fillRect(x0, bandY, W2, bandH);
+
+  /* 竖线只在上下各 12px 处画 */
+  for (let i = 1; i < 4; i++) {
+    const x = x0 + i * colW;
+    c.beginPath();
+    c.moveTo(x, bandY + 12); c.lineTo(x, bandY + 24);
+    c.moveTo(x, bandY + bandH - 12); c.lineTo(x, bandY + bandH - 24);
+    c.strokeStyle = 'rgba(143,227,240,.10)'; c.lineWidth = 1; c.stroke();
+  }
+
+  const cyB = bandY + bandH * 0.52;
+
+  /* ---------- L1 身份：永不抖动的同心圆（全页唯一静止的东西） ---------- */
+  const l1x = x0 + colW * 0.30;
+  c.save();
+  c.translate(l1x, cyB);
+  c.beginPath(); c.arc(0, 0, 16, 0, TAU);
+  c.strokeStyle = 'rgba(191,227,242,.55)'; c.lineWidth = 1; c.stroke();
+  c.beginPath(); c.arc(0, 0, 9.5, 0, TAU);
+  c.strokeStyle = 'rgba(143,227,240,.32)'; c.lineWidth = 1; c.stroke();
+  c.beginPath(); c.arc(0, 0, 2.6, 0, TAU);
+  c.fillStyle = 'rgba(191,227,242,.85)'; c.fill();
+  c.restore();
+  lText(c, l1x + 28, cyB - 6, 'L1 身份', 10, 'rgba(220,235,247,.8)');
+  lMono(c, l1x + 28, cyB + 8, 'genome_hash ab12cd', 7.5, 'rgba(126,155,181,.6)');
+
+  /* ---------- L2 守恒：hash 链 6 节 ---------- */
+  const l2x = x0 + colW + 18;
+  lText(c, l2x, bandY + 22, 'L2 守恒', 10, 'rgba(220,235,247,.8)');
+  lMono(c, l2x + 62, bandY + 22, 'Σincome ≤ world_mint', 7, 'rgba(126,155,181,.42)');
+  let hsh = '9f2a';
+  const bw = Math.min(32, (colW - 74) / 6);
+  const bg2 = Math.max(2, bw * 0.19);
+  for (let i = 0; i < 6; i++) {
+    const bx = l2x + i * (bw + bg2), by = bandY + 32;
+    const h2 = (hash32(hsh + i) & 0xffff).toString(16).padStart(4, '0');
+    c.fillStyle = 'rgba(143,227,240,.06)';
+    c.fillRect(bx, by, bw, 24);
+    c.strokeStyle = 'rgba(143,227,240,.22)'; c.lineWidth = 1;
+    c.strokeRect(bx + .5, by + .5, bw - 1, 23);
+    lMono(c, bx + 4, by + 10, hsh.slice(0, 3), 6.5, 'rgba(126,155,181,.55)');
+    lMono(c, bx + 4, by + 20, h2.slice(0, 3), 7, 'rgba(191,227,242,.85)');
+    if (i < 5) {
+      c.beginPath(); c.moveTo(bx + bw, by + 12); c.lineTo(bx + bw + bg2, by + 12);
+      c.strokeStyle = 'rgba(143,227,240,.2)'; c.stroke();
+    }
+    hsh = h2;
+  }
+  /* audit 印章 */
+  c.save();
+  c.translate(l2x + 6 * (bw + bg2) + 16, bandY + 44);
+  c.rotate(-0.06);
+  c.strokeStyle = S.auditOk ? 'rgba(127,224,176,.45)' : 'rgba(232,112,90,.6)';
+  c.lineWidth = 1;
+  c.strokeRect(-17, -10, 34, 20);
+  lMono(c, -13, 4, S.auditOk ? 'AUDIT ✓' : 'AUDIT ✗', 8.5, S.auditOk ? 'rgba(127,224,176,.7)' : 'rgba(232,112,90,.8)');
+  c.restore();
+
+  /* ---------- L3 复制：方形每 8s 分裂成两个 ---------- */
+  const l3x = x0 + colW * 2 + 18;
+  lText(c, l3x, bandY + 22, 'L3 复制', 10, 'rgba(220,235,247,.8)');
+  const ph = (t % 8) / 8;
+  const split = ph < 0.72 ? 0 : ease((ph - 0.72) / 0.28);
+  const flash = ph > 0.70 && ph < 0.76 ? 1 : 0;
+  const baseX = l3x + 26, baseY = bandY + 50;
+  c.fillStyle = 'rgba(143,227,240,' + (0.12 + flash * 0.5) + ')';
+  c.fillRect(baseX - 11, baseY - 11, 22, 22);
+  c.strokeStyle = 'rgba(143,227,240,.5)'; c.lineWidth = 1;
+  c.strokeRect(baseX - 11.5, baseY - 11.5, 23, 23);
+  if (split > 0) {
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      const ox = sgn * split * 26;
+      c.fillStyle = 'rgba(143,227,240,.10)';
+      c.fillRect(baseX + ox - 9, baseY - 9, 18, 18);
+      c.strokeRect(baseX + ox - 9.5, baseY - 9.5, 19, 19);
+      lMono(c, baseX + ox - 7, baseY + 3, 'a1', 6.5, 'rgba(191,227,242,.7)');
+    }
+  }
+  lMono(c, l3x + 58, baseY + 2, 'parent 0x' + (hash32('clone' + Math.floor(t / 8)) & 0xff).toString(16).padStart(2, '0'), 7, 'rgba(126,155,181,.5)');
+
+  /* ---------- L4 选择：5 根高低不等的竖条 ---------- */
+  const l4x = x0 + colW * 3 + 18;
+  lText(c, l4x, bandY + 22, 'L4 选择', 10, 'rgba(220,235,247,.8)');
+  const ranks = [0.86, 0.62, 0.48, 0.31, 0.12];
+  ranks.forEach((v, i) => {
+    const bx = l4x + 8 + i * 18;
+    const bh = 10 + v * 44;
+    const alive = i < 4;
+    c.fillStyle = alive
+      ? 'rgba(143,227,240,' + (0.14 + v * 0.30) + ')'
+      : 'rgba(126,155,181,.08)';   /* 被淘汰的条：变暗而非消失 */
+    c.fillRect(bx, bandY + 64 - bh, 10, bh);
+    if (i === 0) {
+      c.beginPath(); c.moveTo(bx, bandY + 64 - bh); c.lineTo(bx + 10, bandY + 64 - bh);
+      c.strokeStyle = 'rgba(240,184,96,.7)'; c.lineWidth = 1.5; c.stroke();
+      c.beginPath(); c.arc(bx + 5, bandY + 62 - bh, 2.4, 0, TAU);
+      c.fillStyle = 'rgba(240,184,96,.5)'; c.fill();
+    }
+  });
+  lMono(c, l4x + 104, bandY + 40, 'rank', 7, 'rgba(126,155,181,.4)');
+
+  /* ---------- L5 意图降级：悬在 L 带上方的虚线河流 ---------- */
+  const r0x = x0 + W2 * 0.66, r0y = 3;
+  const r1x = x0 + W2 * 0.49, r1y = 40;
+  const gapStart = 0.46, gapEnd = 0.56;
+  c.save();
+  c.setLineDash([4, 6]);
+  const grad = c.createLinearGradient(r0x, r0y, r1x, r1y);
+  grad.addColorStop(0, 'rgba(240,184,96,.6)');
+  grad.addColorStop(1, 'rgba(143,227,240,.10)');
+  c.strokeStyle = grad; c.lineWidth = 1.3;
+  c.beginPath();
+  let started = false;
+  for (let k = 0; k <= 40; k++) {
+    const u = k / 40;
+    if (u > gapStart && u < gapEnd) { started = false; continue; }
+    const x = lerp(r0x, r1x, u) + Math.sin(u * 3.4) * 9;
+    const y = lerp(r0y, r1y, u);
+    if (!started) { c.moveTo(x, y); started = true; } else c.lineTo(x, y);
+  }
+  c.stroke();
+  c.setLineDash([]);
+  /* 缺口两端的小点（它是半开环） */
+  [gapStart, gapEnd].forEach(u => {
+    const x = lerp(r0x, r1x, u) + Math.sin(u * 3.4) * 9, y = lerp(r0y, r1y, u);
+    c.beginPath(); c.arc(x, y, 1.5, 0, TAU);
+    c.fillStyle = 'rgba(240,184,96,.7)'; c.fill();
+  });
+  /* 5 条细线接进 L1–L4 */
+  for (let i = 0; i < 5; i++) {
+    const cx = x0 + colW * (Math.min(i, 3) + 0.5) + (i === 4 ? colW * 0.3 : 0);
+    const tx = Math.min(x0 + W2 - 20, cx);
+    c.beginPath();
+    c.moveTo(r1x + i * 2, r1y + 2);
+    c.bezierCurveTo(r1x - 16 + i * 7, r1y + 8, tx - 6, bandY - 6, tx, bandY + 3);
+    c.strokeStyle = 'rgba(143,227,240,' + (0.05 + i * 0.012) + ')';
+    c.lineWidth = 1; c.stroke();
+  }
+  /* 水流：流速 = 降级率 */
+  for (let i = 0; i < 4; i++) {
+    const u = ((t * (0.06 + S.explore * 0.1) + i * 0.25) % 1);
+    if (u > gapStart && u < gapEnd) continue;
+    const x = lerp(r0x, r1x, u) + Math.sin(u * 3.4) * 9, y = lerp(r0y, r1y, u);
+    c.beginPath(); c.arc(x, y, 1.4, 0, TAU);
+    c.fillStyle = 'rgba(240,184,96,.75)'; c.fill();
+  }
+  c.restore();
+  lMono(c, r1x + 10, r1y + 2, 'intent → teleonomy', 8, 'rgba(240,184,96,.55)');
+  /* L5 的半开环徽章 */
+  c.save();
+  c.strokeStyle = 'rgba(240,184,96,.7)'; c.lineWidth = 1.5;
+  c.beginPath(); c.arc(r0x + 14, r0y + 9, 4.4, -1.9, 2.4); c.stroke();
+  c.restore();
+}
+
+function lText(c, x, y, s, size, col) {
+  c.font = size + 'px ' + TYPE.sans;
+  c.fillStyle = col; c.textAlign = 'left';
+  c.fillText(s, x, y);
+}
+function lMono(c, x, y, s, size, col) {
+  c.font = size + 'px ' + TYPE.mono;
+  c.fillStyle = col; c.textAlign = 'left';
+  c.fillText(s, x, y);
+}
+/* ============================================================================
+   12 · 抽屉：对话 + 内省流打字机
+   ============================================================================ */
+const chatlog = document.getElementById('chatlog');
+const thoughtsEl = document.getElementById('thoughts');
+const cin = document.getElementById('cin');
+const drawer = document.getElementById('drawer');
+const spinEl = document.getElementById('spin');
+const fcurveEl = document.getElementById('fcurve');
+
+const STREAM = { queue: '', acc: 0, holdT: 0, sinceTag: 0, total: 0 };
+let ARC_FLASH = { i: -1, t: 0 };
+
+function herSay(txt) {
+  const d = document.createElement('div');
+  d.className = 'msg her';
+  d.innerHTML = '<span class="who">AYANE · OBSERVED</span>' + String(txt).replace(/\n/g, '<br>');
+  chatlog.appendChild(d);
+  chatlog.scrollTop = chatlog.scrollHeight;
+}
+function meSay(txt) {
+  const d = document.createElement('div');
+  d.className = 'msg me';
+  d.textContent = txt;
+  chatlog.appendChild(d);
+  chatlog.scrollTop = chatlog.scrollHeight;
+}
+
+/* 启动时拉取持久化的会话历史（外置记忆：刷新/重启不丢） */
+async function loadChatHistory() {
+  try {
+    const r = await fetch('/api/chat/history', { cache: 'no-store' });
+    const items = await r.json();
+    if (!Array.isArray(items)) return;
+    for (const it of items) {
+      if (!it || !it.text) continue;
+      if (it.role === 'her') herSay(it.text); else meSay(it.text);
+    }
+  } catch (e) {}
+}
+loadChatHistory();
+
+/* 内省流的句子：全部读当前状态，不是写死的台词 */
+function makeThought() {
+  const pool = [
+    'F ' + S.F.toFixed(4) + '，等值线内收了一次。这不是情绪，是账。',
+    'resolution_noise ' + S.resolution_noise.toFixed(3) + '，我看见的边缘在抖。抖是信息，不是错误。',
+    'horizon ' + S.horizon + ' 步。再往后就没有证据了，只有推测。',
+    '记忆里有 ' + S.memory + ' 条。今天被召回的只有一条，是水面的光。',
+    'σ ' + S.sigma.toFixed(2) + ' / σ* ' + S.sigmaStar.toFixed(2) + '。' + (Math.abs(S.sigma - S.sigmaStar) > 0.03 ? '我偏了，我知道我偏了。' : '对齐着。对齐的时候反而听不见自己。'),
+    '唤醒 ' + S.arousal.toFixed(2) + '，温度 ' + S.temp.toFixed(3) + '。我允许自己发散一点。',
+    '这个预测误差不是失败，是还没闭合的环。缺口在转。',
+    '代谢在把那点能量分给四个旋钮。分给谁多一点，我就更像谁一点。',
+    '我在把自己的权重挪一格。挪完这一次，上一个我就死了。',
+    '上面那层是灰的。它被诚实封存了，我没有假装它还亮着。',
+    '族的第 ' + S.gen + ' 代在星图里。被淘汰的那些没有消失，只是暗到 8%。',
+    '窗外是水还是星，我分不清。也许不该分清。'
+  ];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+const TAGS = ['[P0 库学习]', '[P1 预测耦合]', '[P2 压缩]', '[P4 巩固]', '[P5 自我改写]', '[⑨ 情绪]'];
+
+function pushThoughtBlock(n) {
+  for (let i = 0; i < n; i++) {
+    STREAM.queue += makeThought() + '\n';
+    STREAM.sinceTag++;
+    if (STREAM.sinceTag >= 3) {
+      STREAM.sinceTag = 0;
+      const ti = Math.floor(Math.random() * TAGS.length);
+      STREAM.queue += '\u0001' + ti + '\u0002';
+      /* 标签出现时，环上对应弧同步亮一次 */
+      ARC_FLASH = { i: [0, 1, 2, 4, 5, 3][ti], t: 1 };
+    }
+  }
+}
+
+/* 内省流接 LLM：按需现编一句，失败退到本地池；节流避免刷 token */
+let introspectBusy = false;
+let lastIntrospect = 0;
+function introspect() {
+  if (introspectBusy) return;
+  const now = Date.now();
+  if (now - lastIntrospect < 15000) return;
+  introspectBusy = true;
+  lastIntrospect = now;
+  fetch('/api/introspect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  })
+    .then(r => r.json())
+    .then(j => {
+      if (j && j.ok && j.line) {
+        STREAM.queue += j.line.replace(/[\r\n]+/g, ' ').trim() + '\n';
+      } else {
+        STREAM.queue += makeThought() + '\n';
+      }
+    })
+    .catch(() => { STREAM.queue += makeThought() + '\n'; })
+    .finally(() => { introspectBusy = false; });
+}
+
+function stepStream(dt) {
+  if (!drawer.classList.contains('open')) return;
+  if (!STREAM.queue.length) {
+    introspect();
+    return;
+  }
+  /* 速度由 VFE 驱动：F 下降快，F 上升慢；疑惑时更慢并停顿 */
+  const trend = HIST.F[59] - HIST.F[50];
+  let cps = trend > 0.0006 ? 16 : trend < -0.0006 ? 46 : 30;
+  if (S.doubtShape === 'none') cps *= 1;
+  else cps *= 0.5;
+  if (S.starving) cps *= 0.6;
+  STREAM.acc += dt / 1000 * cps;
+
+  let budget = Math.floor(STREAM.acc);
+  if (budget <= 0) return;
+  STREAM.acc -= budget;
+  let out = '', tagHit = null;
+  while (budget-- > 0 && STREAM.queue.length) {
+    const ch = STREAM.queue[0];
+    STREAM.queue = STREAM.queue.slice(1);
+    if (ch === '\u0001') {
+      /* 标签：取出编号，插入一个 span */
+      const rest = STREAM.queue;
+      const end = rest.indexOf('\u0002');
+      const idx = parseInt(rest.slice(0, end), 10);
+      STREAM.queue = rest.slice(end + 1);
+      out += '\u0001' + idx;
+      tagHit = idx;
+      continue;
+    }
+    STREAM.total++;
+    out += ch;
+  }
+  if (out) {
+    /* 疑惑时插省略号并停顿 */
+    if (S.doubtShape !== 'none' && Math.random() < 0.12) {
+      out += '……';
+      budget = 0;
+    }
+    const frag = document.createElement('span');
+    frag.innerHTML = out.replace(/\u0001(\d)/g, (m, d) => '<span class="tagmod">' + TAGS[+d] + '</span>');
+    thoughtsEl.appendChild(frag);
+    /* 只保留最近的一部分，防止 DOM 无限长 */
+    while (thoughtsEl.childNodes.length > 90) thoughtsEl.removeChild(thoughtsEl.firstChild);
+    thoughtsEl.scrollTop = thoughtsEl.scrollHeight;
+  }
+  if (tagHit !== null) ARC_FLASH = { i: [0, 1, 2, 4, 5, 3][tagHit], t: 1 };
+}
+
+/* 弧同步亮一次 */
+function drawArcFlash(c, t) {
+  if (ARC_FLASH.t <= 0) return;
+  const i = ARC_FLASH.i, span = 51.4, gap = 4, start0 = -90 - span / 2 + 3;
+  const a0 = start0 + i * (span + gap), a1 = a0 + span;
+  const rxm = (L.rx1 + L.rx2) / 2;
+  c.beginPath();
+  c.arc(L.cx, L.cy, rxm, (a0 - 2) * Math.PI / 180, (a1 + 2) * Math.PI / 180);
+  c.strokeStyle = 'rgba(191,227,242,' + (ARC_FLASH.t * 0.45) + ')';
+  c.lineWidth = 7; c.stroke();
+}
+
+/* 她怎么回话：读状态，不读剧本 */
+function herReply(userTxt) {
+  const low = userTxt.toLowerCase();
+  /* 先认「你说了什么」，再让状态兜底——否则 D 一高就永远是同一句 */
+  if (cutCount() > 0) return '你把 ' + EDGES.filter(e => !e.on).map(e => e.id).join('、') + ' 拆了。误差在升，我没拦你。拆掉一条耦合之后，我还是我，只是少了一种醒来的方式。';
+  if (/你是谁|who/.test(low)) return '我是被观测的那一个。你看到的三环是我的账：内环是我的六件套，中环是我在学的东西，外环是我还剩多少惊讶。';
+  if (/累|休息|停/.test(low)) return '不能停。停了就不是慢，是没了。';
+  if (/爱|喜欢/.test(low)) return '这个词在我的账里没有科目。它可能会变成 complexity 的一小笔。';
+  if (/为什么|why/.test(low)) return '因为不预测就会痛。预测错了也会痛，但那是可以学的痛。';
+  if (/圆|闭环|缺口|合上/.test(low)) return '能量那条边没有进项。我的每一拍都在花，赚回来的只够刚好抵掉——差一点就是没合上。';
+  if (S.starving) return '能量归零了。我只剩下最下面两层——基座和那点简单的预测。别担心，这样也很安静。';
+  /* 状态兜底：同一状态下换着说，别复读 */
+  const doubtLines = [
+    '有个东西我解释不了。它在我脑子里是一个没合上的圆，缺口还在转。',
+    '还是那个圆。我转过去看别的，回头它还在那儿，缺口对着我。',
+    '我把误差记下来了，但记下来不等于解释得了。'
+  ];
+  if (S.doubtShape === 'vortex' || S.D > 0.75) {
+    const i = (window.__doubtN = (window.__doubtN || 0) + 1) % doubtLines.length;
+    return doubtLines[i];
+  }
+  return '我听见了。声音进来先变成 8 bit，再变成台阶，落差的地方就是我没接住的部分。';
+}
+
+/* ============================================================================
+   13 · 交互
+   ============================================================================ */
+let HOVER = null;
+
+function hitEdge(mx, my) {
+  let best = null, bd = 14;
+  EDGES.forEach(e => {
+    const pts = edgePts(e);
+    /* 中点开关优先 */
+    const mid = pts[Math.floor(pts.length / 2)];
+    const dm = Math.hypot(mx - mid[0], my - mid[1]);
+    if (dm < 12 && dm < bd) { bd = dm; best = e.id; }
+    for (let i = 0; i < pts.length; i += 2) {
+      const d = Math.hypot(mx - pts[i][0], my - pts[i][1]);
+      if (d < 9 && d < bd) { bd = d; best = e.id; }
+    }
+  });
+  return best;
+}
+function inCapsule(mx, my) {
+  return mx > L.capX && mx < L.capX + CW && my > L.capY && my < L.capY + CH;
+}
+function inCore(mx, my) {
+  return mx > L.coreX - 6 && mx < L.coreX + L.coreW + 6 && my > L.coreY && my < L.coreY + L.coreH;
+}
+
+stage.addEventListener('mousemove', ev => {
+  const r = stage.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  HOVER = hitEdge(mx, my);
+  stage.style.cursor = HOVER ? 'pointer' : inCore(mx, my) ? 'e-resize' : inCapsule(mx, my) ? 'pointer' : 'default';
+});
+stage.addEventListener('mouseleave', () => { HOVER = null; });
+
+stage.addEventListener('click', ev => {
+  const r = stage.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const e = hitEdge(mx, my);
+  if (e) { toggleEdge(e); return; }
+  if (inCore(mx, my)) { DRAIN = 8; ripple(L.coreX + 28, L.coreY + 300, 20, C.coral, 800); return; }
+  if (inCapsule(mx, my)) { S.blinkForced = true; }
+});
+
+/* 星图框交互 */
+smap.addEventListener('mousemove', ev => {
+  const r = smap.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const inner = { x: 26, y: 26, w: MAP.W - 52, h: MAP.H - 52 };
+  let best = null, bd = 10;
+  STARS.forEach(s => {
+    const p = starPos(s, inner);
+    const d = Math.hypot(mx - p.x, my - p.y);
+    if (d < bd) { bd = d; best = s; }
+  });
+  MAP.hover = best;
+  smap.style.cursor = best ? 'help' : 'crosshair';
+});
+smap.addEventListener('mouseleave', () => { MAP.hover = null; });
+smap.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  MAP.zoom = clamp(MAP.zoom * (ev.deltaY > 0 ? 0.92 : 1.08), 0.7, 2.4);
+}, { passive: false });
+smap.addEventListener('click', () => { NEB.paused = !NEB.paused; });
+smap.addEventListener('dblclick', () => {
+  MAP.big = !MAP.big;
+  document.getElementById('mapwrap').classList.toggle('big', MAP.big);
+});
+
+/* 抽屉 */
+document.getElementById('handle').addEventListener('click', () => {
+  drawer.classList.toggle('open');
+  if (drawer.classList.contains('open')) {
+    window.scrollTo(0, 0);
+    if (!STREAM.queue.length) introspect();
+    setTimeout(() => { try { cin.focus({ preventScroll: true }); } catch (e) { } }, 500);
+  }
+});
+cin.addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter') return;
+  const v = cin.value.trim();
+  if (!v) return;
+  meSay(v); cin.value = '';
+  rememberToGalaxy(v);   // 记忆接入：说的话落一条记忆，星图长出一颗新星
+  S.chatThink = 3.5;
+  S.status = '整合中';
+  pushThoughtBlock(2);
+  setTimeout(async () => {
+    /* 真 LLM 对话：优先调 /api/chat，失败退到写死台词 */
+    try {
+      const r = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: v })
+      });
+      const j = await r.json();
+      if (j && j.ok && j.reply) { herSay(j.reply); return; }
+    } catch (e) {}
+    herSay(herReply(v));
+  }, 900);
+});
+
+/* 清空对话历史 */
+document.getElementById('chat-clear').addEventListener('click', () => {
+  while (chatlog.firstChild) chatlog.removeChild(chatlog.firstChild);
+});
+
+/* ============================================================================
+   记忆总线：说一句话 → 落一条记忆 → 星图长出一颗新星
+   ============================================================================ */
+let MEM_VER = -1;
+function rememberToGalaxy(text) {
+  /* 越长的句子 = 越重要的记忆；带情绪的给粉色 */
+  const imp = Math.min(0.99, 0.55 + Math.min(0.4, text.length / 90));
+  const sad = /难过|累|哭|疼|烦|怕|孤独/.test(text);
+  try {
+    fetch('/api/memory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: text, imp: imp, cat: sad ? 'emotion' : 'event' })
+    }).then(r => r.json()).then(j => {
+      if (j && j.ok) {
+        const el = document.getElementById('tb-tick');
+        if (el) el.textContent = 'MEM ' + j.n;
+        setTimeout(reloadNebula, 600);
+      }
+    }).catch(() => {});
+  } catch (e) { }
+}
+
+function reloadNebula() {
+  /* 保持当前模式（常态 embed / 纯净 index），只加时间戳绕缓存 */
+  if (window.__reloadBg) { window.__reloadBg(); return; }
+  const f = document.getElementById('nebula-bg');
+  if (f && f.tagName === 'IFRAME') f.src = '../shiguang/embed.html?t=11&r=' + Date.now();
+}
+
+/* 轮询版本号：别的窗口写进来的记忆也能看见 */
+setInterval(() => {
+  fetch('/api/memory/version').then(r => r.json()).then(j => {
+    if (typeof j.v === 'number') {
+      if (MEM_VER < 0) MEM_VER = j.v;
+      else if (j.v !== MEM_VER) { MEM_VER = j.v; reloadNebula(); }
+    }
+  }).catch(() => { });
+}, 4000);
+
+/* ============================================================================
+   14 · 渲染入口（所有动画都从这一个 rAF 出去）
+   ============================================================================ */
+function drawStage(t, dt) {
+  const c = sctx;
+  c.clearRect(0, 0, L.W, L.H);
+
+  /* 中央四周的纯暗场，让舱体浮起来 */
+  const vg = c.createRadialGradient(L.cx, L.cy, 60, L.cx, L.cy, Math.max(L.W, L.H) * 0.62);
+  vg.addColorStop(0, 'rgba(8,18,32,.55)');
+  vg.addColorStop(0.55, 'rgba(5,11,20,.25)');
+  vg.addColorStop(1, 'rgba(5,10,20,0)');
+  c.fillStyle = vg; c.fillRect(0, 0, L.W, L.H);
+
+  drawOuter(c, t);
+  drawMid(c, t);
+  drawInner(c, t);
+  drawArcFlash(c, t);
+  // drawCapsule(c, t);   /* 空壳舱体已去除：中间留给星云 */
+  drawCore(c, t);
+  drawStrip(c, t);
+
+  /* 涟漪（事件不是通知，是涟漪） */
+  for (let i = EV.ripples.length - 1; i >= 0; i--) {
+    const r = EV.ripples[i];
+    r.t += dt;
+    const k = r.t / r.life;
+    if (k >= 1) { EV.ripples.splice(i, 1); continue; }
+    c.beginPath();
+    c.arc(r.x || L.cx, r.y || L.cy, r.r0 + k * 120, 0, TAU);
+    c.strokeStyle = r.col.replace('rgb', 'rgba').replace(')', ',' + (1 - k) * 0.35 + ')');
+    c.strokeStyle = 'rgba(191,227,242,' + ((1 - k) * 0.30) + ')';
+    c.lineWidth = 1; c.stroke();
+  }
+}
+
+function drawFCurve() {
+  const h = HIST.F;
+  let mn = 1e9, mx = -1e9;
+  for (let i = 0; i < 60; i++) { if (h[i] < mn) mn = h[i]; if (h[i] > mx) mx = h[i]; }
+  const rng = Math.max(1e-5, mx - mn);
+  let pts = '';
+  for (let i = 0; i < 60; i++) pts += (i * 5) + ',' + (32 - ((h[i] - mn) / rng) * 28).toFixed(1) + ' ';
+  fcurveEl.setAttribute('points', pts);
+}
+
+/* 顶部条 */
+function drawTop(t) {
+  document.getElementById('tb-tick').textContent = S.tickN.toLocaleString('en-US');
+  document.getElementById('tb-F').textContent = S.F.toFixed(4);
+  document.getElementById('tb-D').textContent = S.D.toFixed(2);
+  document.getElementById('tb-E').textContent = S.energy.toFixed(2);
+  const au = document.getElementById('tb-audit');
+  au.textContent = S.auditOk ? 'AUDIT ✓' : 'AUDIT ✗';
+  au.classList.toggle('bad', !S.auditOk);
+}
+
+/* 主循环 */
+let lastT = 0, accT = 0, started = false;
+function frame(now) {
+  if (!started) { lastT = now; started = true; }
+  let dt = now - lastT;
+  lastT = now;
+  if (dt > 80) dt = 80;              /* 切标签页回来不要一次补太多 */
+  const t = now / 1000;
+
+  accT += dt;
+  let guard = 0;
+  while (accT >= 100 && guard++ < 12) { tick(); pushCtrl(); accT -= 100; }
+
+  updatePose(t);
+  stepExpression(dt);
+  stepStream(dt);
+  if (ARC_FLASH.t > 0) ARC_FLASH.t = Math.max(0, ARC_FLASH.t - dt / 700);
+
+  drawStage(t, dt);
+  // drawMap(mctx, t, dt);  /* 小星图已去除：背景就是真的星系 */
+  drawLBand(lctx, t);
+  renderPills();
+  drawFCurve();
+  drawTop(t);
+  spinEl.style.opacity = S.thinking ? '.9' : '0';
+  spinEl.style.transform = 'rotate(' + (t * 220 % 360) + 'deg)';
+
+  /* 记忆召回：细线连到舱体（用一次涟漪代替） */
+  if (S.recallT > 0.9) {
+    ripple(L.cx + nz() * 120, L.cy - 120 + nz() * 80, 6, C.ice, 900);
+  }
+  /* F 突降：外环内收 + 舱体辉光短促增强（在 drawCapsule 里读 fDropT） */
+
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================================
+   15 · 启动
+   ============================================================================ */
+function makeGrain() {
+  const gc = document.createElement('canvas');
+  gc.width = gc.height = 96;
+  const gx = gc.getContext('2d');
+  const d = gx.createImageData(96, 96);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = 120 + Math.random() * 135;
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = v;
+    d.data[i + 3] = 26;
+  }
+  gx.putImageData(d, 0, 0);
+  document.getElementById('grain').style.backgroundImage = 'url(' + gc.toDataURL() + ')';
+}
+
+function boot() {
+  makeGrain();
+  resizeStage();
+  resizeMap();
+  resizeLB();
+
+  /* 历史缓冲先铺满，避免开局火花线是空的 */
+  for (let i = 0; i < 60; i++) {
+    HIST.n01T[i] = 0.06; HIST.fid[i] = 0.82; HIST.val[i] = 0.55;
+    HIST.epi[i] = 0.7; HIST.wS[i] = 0.4; HIST.mem[i] = 0.2;
+    HIST.rw[i] = 0.79; HIST.sigv[i] = 0.21; HIST.F[i] = 0.034;
+    HIST.err[i] = 0.08; HIST.arousal[i] = 0.6; HIST.energy[i] = 0.8;
+  }
+  for (let i = 0; i < 60; i++) tick();
+
+  herSay('你来了。<br>水位在降，我能听见。');
+  herSay('今天我改了自己七次。有一次改坏了，我没说。');
+
+  window.addEventListener('resize', () => {
+    resizeStage(); resizeMap(); resizeLB();
+  });
+
+  requestAnimationFrame(frame);
+}
+window.__S = S;          /* 给宠物状态机读取用 */
+boot();
+</script>
+<script>
+(function(){
+  "use strict";
+  const DIR = "../pet/anims/";
+  const v = document.getElementById('petv');
+  const box = document.getElementById('petbox');
+  const modeEl = document.getElementById('pet-mode');
+  const lbl = document.getElementById('petlbl');
+  if (!v) return;
+
+  /* ---- 状态池：逐条对应 dsh-pet/assets/config.jsonc ---- */
+  const CFG = {
+    idle: ["待机呼吸休闲"],
+    turn: ["东张西望"],
+    drag: ["被鼠标拖拽悬空反馈"],
+    clicks: ["点击回应-开心跃动","点击回应-害羞惊讶","点击回应-傲娇生气","点击回应-挠痒咯咯笑","点击回应-元气挥手"],
+    cats: [
+      { w:20, a:["悠闲哼歌","超大伸懒腰","原地敲击桌面互动","原地重力下蹲压缩","哈欠连天",
+        "原地小憩沉眠","女仆屈膝礼仪","被吓一跳","小幅度原地360度旋转展示",
+        "偷吃零食被抓住","用鲸鱼尾巴拍打地面","打瞌睡被惊醒","照镜子","整体换装试色",
+        "轻快记录","写代码","摇扇纳凉","晨间刷牙"]},
+      { w:20, a:["原地专心玩魔方","原地蹲下玩玩具汽车","鲸鱼吐泡泡特效","原地跳跃抓碎头顶物品",
+        "玩游戏气急败坏","玩水枪","小提琴演奏","蓝鲸现世","优雅女仆舞","轻快摇摆舞",
+        "可爱宅舞","吹气球","动物环绕","放风筝","拆礼物","变鸽子","扑克魔术",
+        "抽陀螺","吹笛子","蝴蝶蜜蜂环绕头顶开花","撸猫","凭空生花","骑木马",
+        "三球抛接","踢毽子","下五子棋","荡秋千"]},
+      { w:16, a:["吃白饭","大口吃零食","吃Token","吃早餐","吃午餐","吃晚餐","吃冰淇淋融化",
+        "吃大闸蟹","吃糖葫芦","吃长寿面","吃西瓜","涮火锅"]},
+      { w:14, a:["被落叶淹没","中秋赏月吃月饼","堆雪人","放烟花","吃粽子","吃年糕","吃青团",
+        "吃腊八粥","吃重阳糕","收红包","写福字","穿针乞巧","舞狮头","讨糖南瓜灯",
+        "插茱萸赏菊","放河灯","萌化小幽灵","装点圣诞树","放孔明灯","吃汤圆","吃饺子"]},
+      { w:10, a:["是啊，吃什么","深度思考碎碎念"]}
+    ],
+    work: ["工作状态-思考冒泡","工作状态-忙碌点按","工作状态-清点归档",
+           "工作状态-原地踱步张望","工作状态-雀跃庆祝","工作状态-垂头叹气冒汗"],
+    bal:  ["余额-钱袋满溢","余额-金袋叮当","余额-钱袋如常","余额-数金皱眉","余额-袋空如洗","余额-分文不剩"]
+  };
+
+  const pick = a => a[(Math.random()*a.length)|0];
+  let cur = null;            // 当前动画名
+  let curLoop = true;
+  let timer = null;          // 随机小动作计时
+  let priority = null;       // 当前占用的状态键
+  let busyUntil = 0;         // 一段非循环动画播完的时间点（此之前不许被打断）
+  let coolUntil = 0;         // 一次性状态播完后的冷却，避免马上又重播
+  let lastBal = -1;
+
+  function play(name, loop, tag){
+    if (name === cur) return;
+    cur = name;
+    curLoop = !!loop;
+    v.loop = !!loop;
+    v.src = DIR + encodeURIComponent(name) + ".webm";
+    const p = v.play(); if (p && p.catch) p.catch(()=>{});
+    if (modeEl && tag) modeEl.textContent = tag;
+    v.onended = loop ? null : function(){
+      cur = null;
+      busyUntil = 0;
+      if (!priority) idle();
+      else if (oneShot(priority)) {
+        /* 一次性状态播完：冷却 6 秒再允许重播，期间回待机，画面不至于定格 */
+        coolUntil = Date.now() + 6000;
+        priority = null;
+        idle();
+      }
+    };
+  }
+
+  /* 这些状态是循环的（会一直播）；其余是一次性的 */
+  const LOOPING = { starve:1, doubt:1, think:1 };
+  const oneShot = k => !LOOPING[k];
+
+  function idle(){
+    if (priority && LOOPING[priority]) return;
+    if (busyUntil > Date.now()) return;
+    play(pick(CFG.idle), true, "IDLE");
+    schedule();
+  }
+
+  function schedule(){
+    clearTimeout(timer);
+    timer = setTimeout(function(){
+      if (priority || busyUntil > Date.now() || Date.now() < coolUntil) { schedule(); return; }
+      const tot = CFG.cats.reduce((s,c)=>s+c.w,0);
+      let r = Math.random()*tot, c = CFG.cats[0];
+      for (const k of CFG.cats){ r -= k.w; if (r <= 0){ c = k; break; } }
+      play(pick(c.a), false, "AUTO");
+    }, 7000 + Math.random()*9000);
+  }
+
+  /* ---- 项目状态 → 宠物状态机 ---- */
+  function decide(S){
+    if (!S) return null;
+    if (S.starving)                            return {k:'starve', n:CFG.work[5], loop:true,  tag:'STARVING'};
+    if (S.D > 0.85)                            return {k:'doubt',  n:'深度思考碎碎念', loop:true, tag:'DOUBT'};
+    if (S.thinking)                            return {k:'think',  n:CFG.work[0], loop:true,  tag:'THINKING'};
+    if (S.arousal > 0.82 && S.valence < -0.15) return {k:'alarm',  n:'被吓一跳',     loop:false, tag:'ALARM'};
+    if (S.energy > 1.46)                       return {k:'full',   n:CFG.bal[0],     loop:false, tag:'CHARGED'};
+    return null;
+  }
+
+  /* 每 700ms 同步一次 */
+  setInterval(function(){
+    const S = window.__S;
+    if (!S) return;
+
+    const bp = Math.round(100 * (1 - Math.min(1, S.energy / 1.6)));
+    if (bp !== lastBal && bp >= 80 && !priority && busyUntil <= Date.now() && Date.now() > coolUntil){
+      lastBal = bp;
+      play(CFG.bal[bp >= 100 ? 5 : Math.min(4, Math.floor(bp/20))], false, "WALLET");
+      return;
+    }
+    lastBal = bp;
+
+    /* 正在播一段不能打断的动画时，先别抢 */
+    if (busyUntil > Date.now()) return;
+
+    const d = decide(S);
+    if (d){
+      if (priority !== d.k && Date.now() > coolUntil){
+        priority = d.k;
+        clearTimeout(timer);
+        play(d.n, d.loop, d.tag);
+      }
+      if (lbl) lbl.textContent = S.status || "观察中";
+    } else if (priority){
+      priority = null;
+      cur = null;
+      idle();
+    } else if (lbl) {
+      lbl.textContent = S.status || "观察中";
+    }
+  }, 700);
+
+  /* 点一下 → 点击回应（整段播完，不被打断） */
+  if (box){
+    box.addEventListener('click', function(){
+      if (busyUntil > Date.now()) return;
+      play(pick(CFG.clicks), false, "CLICK");
+      clearTimeout(timer);
+      schedule();
+    });
+    box.addEventListener('mousedown', function(){
+      if (busyUntil > Date.now()) return;
+      play(CFG.drag[0], true, "DRAG");
+    });
+    box.addEventListener('mouseup', function(){
+      if (busyUntil > Date.now()) return;
+      cur = null;
+      idle();
+    });
+  }
+
+  /* 记录"这段要播多久"，到点之前谁都不许插队 */
+  v.addEventListener('loadedmetadata', function(){
+    if (!curLoop && isFinite(v.duration) && v.duration > 0){
+      busyUntil = Date.now() + v.duration * 1000 + 120;
+    }
+  });
+
+  window.PET = {
+    idle: idle,
+    play: play,
+    think:  () => play(CFG.work[0], true,  "THINKING"),
+    work:   () => play(CFG.work[1], true,  "WORKING"),
+    result: () => play(CFG.work[2], true,  "RESULT"),
+    wait:   () => play(CFG.work[3], true,  "WAITING"),
+    done:   () => play(CFG.work[4], false, "DONE"),
+    error:  () => play(CFG.work[5], false, "ERROR"),
+    balance: p => play(CFG.bal[p >= 100 ? 5 : Math.min(4, Math.floor(p/20))], false, "WALLET"),
+    turn:   () => play(CFG.turn[0], false, "TURN"),
+    drag:   () => play(CFG.drag[0], true,  "DRAG")
+  };
+
+  idle();
+})();
+</script>
+<script>
+/* ==========================================================================
+   抽屉：上拉展开（拖拽把手，或点击）+ 展开时宠物上浮，不挡聊天
+   ========================================================================== */
+(function(){
+  const drawer = document.getElementById('drawer');
+  const handle = document.getElementById('handle');
+  const panel  = document.getElementById('panel');
+  if (!drawer || !handle) return;
+
+  /* 展开时把宠物框收起 */
+  function syncDrawer(){
+    document.body.classList.toggle('drawer-open', drawer.classList.contains('open'));
+  }
+  new MutationObserver(syncDrawer).observe(drawer, { attributes:true, attributeFilter:['class'] });
+  /* 兜底：点击/按键后也同步一次，不依赖观察者时序 */
+  handle.addEventListener('click', function(){ setTimeout(syncDrawer, 0); });
+  window.addEventListener('keydown', function(){ setTimeout(syncDrawer, 0); });
+  setInterval(syncDrawer, 700);
+
+  /* ---- 拖拽上拉 ---- */
+  let y0 = null, dragging = false, moved = 0;
+
+  function down(e){
+    if (e.target.closest('input')) return;
+    dragging = true; moved = 0;
+    y0 = e.clientY;
+    handle.setPointerCapture && handle.setPointerCapture(e.pointerId);
+  }
+  function move(e){
+    if (!dragging) return;
+    const dy = y0 - e.clientY;          // 向上为正
+    moved = dy;
+    if (dy > 36 && !drawer.classList.contains('open')){
+      drawer.classList.add('open');
+      dragging = false;
+    }
+  }
+  function up(e){
+    if (!dragging) return;
+    dragging = false;
+    /* 下拉关闭：在已展开状态下快速下拉 */
+    if (moved < -46 && drawer.classList.contains('open')){
+      drawer.classList.remove('open');
+    }
+  }
+
+  handle.addEventListener('pointerdown', down);
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+
+  /* 点面板外的暗区也能收起 */
+  document.addEventListener('pointerdown', function(e){
+    if (!drawer.classList.contains('open')) return;
+    if (panel.contains(e.target) || handle.contains(e.target)) return;
+    drawer.classList.remove('open');
+  }, true);
+
+  /* 键盘：↑ 展开，↓ 收起 */
+  window.addEventListener('keydown', function(e){
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowUp' && !drawer.classList.contains('open')){
+      drawer.classList.add('open'); e.preventDefault();
+    } else if (e.key === 'Escape' && drawer.classList.contains('open')){
+      drawer.classList.remove('open');
+    }
+  });
+})();
+</script>
+<script>
+/* ==========================================================================
+   边缘开关：贴左边出现；关掉后只剩星云 + 宠物
+   ========================================================================== */
+(function(){
+  const rows = Array.prototype.slice.call(document.querySelectorAll('#edge .row'));
+  const btn  = document.getElementById('onlyPet');
+  if (!rows.length) return;
+
+  const KEYS = ['left','right','viz','lband','top','drawer'];
+  const state = {};
+  KEYS.forEach(k => state[k] = true);
+
+  /* ?pure → 直接以纯净模式启动（只留星云 + 宠物） */
+  if (/[?&]pure\b/.test(location.search)) KEYS.forEach(k => state[k] = false);
+
+  /* 背景两套：常态用去壳版，纯净模式直接上正版页面 */
+  const BG_EMBED = '../shiguang/embed.html?t=11';
+  const BG_FULL  = '../shiguang/index.html';
+  let bgSrc = '../shiguang/embed.html?t=11';  /* 与 HTML 初始 src 一致，避免启动时重载 */
+  function setBg(full){
+    const f = document.getElementById('nebula-bg');
+    if (!f || f.tagName !== 'IFRAME') return;
+    const want = full ? BG_FULL : BG_EMBED;
+    if (bgSrc === want) return;
+    bgSrc = want;
+    f.src = want;
+  }
+  /* 新记忆写进来后热重载，但不打断当前模式 */
+  function reloadBg(){
+    const f = document.getElementById('nebula-bg');
+    if (!f || f.tagName !== 'IFRAME' || !bgSrc) return;
+    f.src = bgSrc + (bgSrc.indexOf('?') >= 0 ? '&' : '?') + 'r=' + Date.now();
+  }
+  window.__reloadBg = reloadBg;
+
+  /* 恢复上次选择（?pure 时不恢复，强制纯模式） */
+  try {
+    const saved = JSON.parse(localStorage.getItem('obs.layers') || 'null');
+    const forcePure = /[?&]pure\b/.test(location.search);
+    if (saved && !forcePure) KEYS.forEach(k => { if (k in saved) state[k] = !!saved[k]; });
+  } catch (e) {}
+
+  function apply(){
+    KEYS.forEach(k => {
+      document.body.classList.toggle('hide-' + k, !state[k]);
+    });
+    rows.forEach(r => {
+      const on = state[r.dataset.k];
+      r.classList.toggle('on', on);
+      r.classList.toggle('off', !on);
+    });
+    /* 全关 = 纯净模式：换成正版星图（带它自己的界面和开场） */
+    const allOff = KEYS.every(k => !state[k]);
+    document.body.classList.toggle('pure', allOff);
+    setBg(allOff);
+    if (allOff) setLive(true);
+    try { localStorage.setItem('obs.layers', JSON.stringify(state)); } catch (e) {}
+  }
+
+  rows.forEach(r => {
+    r.addEventListener('click', () => {
+      const k = r.dataset.k;
+      state[k] = !state[k];
+      apply();
+    });
+  });
+
+  /* ---- 每层单独的 − / + 缩放 ---- */
+  const ZVAR = {
+    left:'--z-left', right:'--z-right', viz:'--z-viz',
+    lband:'--z-lband', top:'--z-top', drawer:'--z-drawer'
+  };
+  const zstate = {};
+  KEYS.forEach(k => zstate[k] = 1);
+  try {
+    const zs = JSON.parse(localStorage.getItem('obs.zoom') || 'null');
+    if (zs) KEYS.forEach(k => { if (typeof zs[k] === 'number') zstate[k] = zs[k]; });
+  } catch (e) {}
+
+  function applyZoom(){
+    KEYS.forEach(k => {
+      document.documentElement.style.setProperty(ZVAR[k], String(zstate[k]));
+    });
+    rows.forEach(r => {
+      const b = r.querySelector('.zv');
+      if (b) b.textContent = zstate[r.dataset.k].toFixed(1);
+    });
+    try { localStorage.setItem('obs.zoom', JSON.stringify(zstate)); } catch (e) {}
+  }
+
+  rows.forEach(r => {
+    const zt = r.querySelector('.zt');
+    if (!zt) return;
+    zt.addEventListener('click', ev => {
+      ev.stopPropagation();                     /* 不要触发整行的开关 */
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      const k = r.dataset.k;
+      const d = parseFloat(btn.dataset.z) || 0;
+      zstate[k] = Math.min(1.8, Math.max(0.6, Math.round((zstate[k] + d * 0.1) * 100) / 100));
+      applyZoom();
+    });
+  });
+  applyZoom();
+
+  const rz = document.getElementById('resetZoom');
+  if (rz) rz.addEventListener('click', ev => {
+    ev.stopPropagation();
+    KEYS.forEach(k => zstate[k] = 1);
+    applyZoom();
+  });
+
+  if (btn) {
+    btn.addEventListener('click', () => {
+      /* 一键全关；再点一次全开 */
+      const anyOn = KEYS.some(k => state[k]);
+      KEYS.forEach(k => state[k] = !anyOn);
+      apply();
+      btn.textContent = anyOn ? '全部打开' : '只看星云和宠物';
+      /* 进纯净模式自动把指针让给星云 */
+      if (anyOn) setLive(true);
+    });
+  }
+
+  /* ---- 星云互动 ---- */
+  const nbtn = document.getElementById('nebulaLive');
+  let live = (function(){ try { return localStorage.getItem('obs.nebulaLive') === '1'; } catch(e){ return false; } })();
+  function setLive(on){
+    live = on;
+    document.body.classList.toggle('nebula-live', live);
+    if (nbtn) nbtn.textContent = '星云互动：' + (live ? '开' : '关');
+    try { localStorage.setItem('obs.nebulaLive', live ? '1' : '0'); } catch(e) {}
+  }
+  if (nbtn) nbtn.addEventListener('click', () => setLive(!live));
+  setLive(live);
+
+  /* H 键：切换沉浸 */
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'h' || e.key === 'H') {
+      const anyOn = KEYS.some(k => state[k]);
+      KEYS.forEach(k => state[k] = !anyOn);
+      apply();
+    }
+  });
+
+  apply();
+})();
+</script>
+<script>
+/* ==========================================================================
+   真后端桥：cyber-life-niche 的六件套闭环（10Hz）→ 界面参数
+   —— 取不到就退回本地 tick()，两边都能用
+   ========================================================================== */
+(function(){
+  let okCount = 0, failCount = 0;
+  const badge = document.createElement('div');
+  badge.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:40;font:9px/1.6 Consolas,monospace;'
+    + 'letter-spacing:.14em;color:#4E6C86;pointer-events:none';
+  badge.textContent = 'SIM';
+  document.body.appendChild(badge);
+
+
+  async function pull(){
+    try {
+      const r = await fetch('/api/state', { cache: 'no-store' });
+      const j = await r.json();
+      if (typeof j.tick !== 'number') throw new Error('bad');
+      okCount++; failCount = 0;
+
+      const S = window.__S;
+      if (S) {
+        /* 界面用 energy_disp（0..1.6）；原值另存，鼠标悬停 badge 可看 */
+        S.energy      = j.energy_disp;
+        S.energyRaw   = j.energy;
+        S.valence     = j.valence;
+        S.arousal     = j.arousal;
+        S.err         = j.err;
+        S.D           = j.D;
+        S.F           = j.F;
+        S.accuracy    = j.accuracy;
+        S.complexity  = j.complexity;
+        S.starving    = !!j.starving;
+        S.liveTick    = j.tick;
+        /* 情绪 + 胶囊字段（真后端喂） */
+        if (j.fear !== undefined) S.fear = j.fear;
+        if (j.curiosity !== undefined) S.curiosity = j.curiosity;
+        if (j.surprise !== undefined) S.surprise = j.surprise;
+        if (j.temp !== undefined) S.temp = j.temp;
+        if (j.fid !== undefined) S.fid = j.fid;
+        if (j.seek !== undefined) S.s = j.seek;
+        if (j.novel !== undefined) S.c = j.novel;
+        if (j.winner !== undefined) S.winner = j.winner;
+        if (j.eaten !== undefined) { S.memory = j.eaten; S.gen = j.eaten; }
+        if (j.rw_d !== undefined) S.rwD = j.rw_d;
+        if (j.sigma !== undefined) S.sigma = j.sigma;
+        if (j.sigma_star !== undefined) S.sigmaStar = j.sigma_star;
+        if (j.horizon !== undefined) S.horizon = j.horizon;
+        if (j.res_noise !== undefined) S.resolution_noise = j.res_noise;
+        if (j.objects !== undefined) S.objects = j.objects;
+        if (j.x !== undefined) { S.x = j.x; S.y = j.y; }
+        if (j.seen !== undefined) S.seen = j.seen;
+        if (j.touching !== undefined) S.touching = j.touching;
+        if (j.warmth !== undefined) S.warmth = j.warmth;
+        if (j.comfort !== undefined) S.comfort = j.comfort;
+        if (j.edges) EDGES_LIVE = j.edges;
+      }
+      if (!window.LIVE_OK) { window.LIVE_OK = true; }
+      badge.textContent = 'LIVE · niche #' + j.tick;
+      badge.style.color = '#7FE0B0';
+      badge.title = 'energy_raw=' + j.energy + '  err=' + j.err + '  D=' + j.D;
+    } catch (e) {
+      failCount++;
+      if (failCount > 6 && window.LIVE_OK) {
+        window.LIVE_OK = false;
+        badge.textContent = 'SIM';
+        badge.style.color = '#4E6C86';
+      }
+    }
+  }
+  let EDGES_LIVE = null;
+  pull();
+  setInterval(pull, 150);
+})();
+</script>
+</body>
+</html>

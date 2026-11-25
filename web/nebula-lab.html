@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>星云调参台 · NEBULA LAB</title>
+<style>
+  html,body{margin:0;height:100%;background:#04070D;overflow:hidden;
+    font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;color:#DCEBF7;-webkit-user-select:none;user-select:none}
+  #cv{display:block;position:absolute;inset:0}
+  #hud{position:absolute;inset:0;pointer-events:none}
+  #panel{position:absolute;right:16px;top:16px;width:250px;padding:14px 16px;
+    background:rgba(8,16,28,.72);border:1px solid rgba(143,227,240,.16);border-radius:14px;
+    backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);pointer-events:auto;
+    box-shadow:0 8px 40px rgba(0,0,0,.5)}
+  h1{font-size:11px;letter-spacing:.18em;color:#8FE3F0;margin:0 0 12px;font-weight:600;text-transform:uppercase}
+  .row{margin:9px 0}
+  .row label{display:flex;justify-content:space-between;font-size:11px;color:#7E9BB5;
+    letter-spacing:.06em;margin-bottom:3px}
+  .row label b{color:#DCEBF7;font-family:Consolas,"JetBrains Mono",monospace;font-weight:400}
+  input[type=range]{width:100%;height:2px;-webkit-appearance:none;appearance:none;
+    background:rgba(143,227,240,.22);border-radius:2px;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;
+    border-radius:50%;background:#8FE3F0;box-shadow:0 0 8px rgba(143,227,240,.7);cursor:pointer}
+  .btns{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
+  button{flex:1;min-width:64px;padding:7px 0;font-size:11px;letter-spacing:.08em;cursor:pointer;
+    color:#BFD9EC;background:rgba(143,227,240,.07);border:1px solid rgba(143,227,240,.2);
+    border-radius:8px;font-family:inherit;transition:.2s}
+  button:hover{background:rgba(143,227,240,.16);color:#fff}
+  button.on{background:rgba(240,184,96,.18);border-color:rgba(240,184,96,.55);color:#F0B860}
+  #stat{position:absolute;left:16px;top:16px;font-size:10px;letter-spacing:.14em;
+    color:#4E6C86;font-family:Consolas,"JetBrains Mono",monospace;line-height:1.9}
+  #stat b{color:#8FE3F0;font-weight:400}
+  #cap{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);font-size:11px;
+    letter-spacing:.22em;color:rgba(143,227,240,.30);white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud">
+  <div id="stat">
+    FPS <b id="fps">--</b><br>
+    STARS <b id="nstar">0</b><br>
+    DUST <b id="ndust">0</b><br>
+    STATE <b id="state">CALM</b>
+  </div>
+  <div id="panel">
+    <h1>Nebula Lab · 星云调参</h1>
+    <div class="row"><label>星数 <b id="v-stars">2400</b></label>
+      <input type="range" id="stars" min="400" max="6000" value="2400" step="100"></div>
+    <div class="row"><label>旋臂数 <b id="v-arms">3</b></label>
+      <input type="range" id="arms" min="2" max="6" value="3" step="1"></div>
+    <div class="row"><label>旋紧度 <b id="v-spin">2.4</b></label>
+      <input type="range" id="spin" min="0.6" max="6" value="2.4" step="0.1"></div>
+    <div class="row"><label>尘埃带 <b id="v-dust">70</b></label>
+      <input type="range" id="dust" min="0" max="100" value="70" step="1"></div>
+    <div class="row"><label>星芒 <b id="v-spike">4</b></label>
+      <input type="range" id="spike" min="0" max="12" value="4" step="1"></div>
+    <div class="row"><label>亮度 <b id="v-gain">1.00</b></label>
+      <input type="range" id="gain" min="0.3" max="2" value="1" step="0.05"></div>
+    <div class="row"><label>色温 <b id="v-temp">0.62</b></label>
+      <input type="range" id="temp" min="0" max="1" value="0.62" step="0.02"></div>
+    <div class="row"><label>转速 <b id="v-rate">1.0</b></label>
+      <input type="range" id="rate" min="0" max="4" value="1" step="0.1"></div>
+    <div class="row"><label>视差漂移 <b id="v-drift">1.0</b></label>
+      <input type="range" id="drift" min="0" max="3" value="1" step="0.1"></div>
+    <div class="btns">
+      <button id="b-think">思考态</button>
+      <button id="b-doubt">疑惑</button>
+      <button id="b-mem">记忆语义</button>
+      <button id="b-hide" style="flex:0 0 100%">收起面板</button>
+    </div>
+  </div>
+  <div id="cap">DEEP-OCEAN OBSERVATORY · NEBULA PROTOTYPE</div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+const P = {
+  stars: 2400, arms: 3, spin: 2.4, dust: 70, spike: 4,
+  gain: 1.0, temp: 0.62, rate: 1.0, drift: 1.0,
+  think: 0, doubt: 0, mem: 0
+};
+const BASE_RATE = 0.014;
+
+/* 三层大气透视：远 / 中 / 近 */
+const LAYERS = [
+  { scale: 1.32, size: 0.62, alpha: 0.34, count: 0.42 },
+  { scale: 1.00, size: 1.00, alpha: 0.90, count: 0.43 },
+  { scale: 0.74, size: 1.60, alpha: 1.00, count: 0.15 }
+];
+
+let stars = [], dust = [], spikes = [];
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const gauss = () => {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+};
+
+/* 色温：暖金 → 白 → 淡青 → 冰青（全在深海冷色板内） */
+const STOPS = [
+  [0.00, 255, 206, 150],
+  [0.42, 232, 238, 248],
+  [0.74, 172, 218, 244],
+  [1.00, 140, 226, 240]
+];
+function starColor(hot) {
+  hot = Math.min(1, Math.max(0, hot));
+  for (let i = 0; i < STOPS.length - 1; i++) {
+    const a = STOPS[i], b = STOPS[i + 1];
+    if (hot >= a[0] && hot <= b[0]) {
+      const t = (hot - a[0]) / (b[0] - a[0]);
+      return [0,1,2].map(k => Math.round(a[1+k] + (b[1+k] - a[1+k]) * t));
+    }
+  }
+  return [200, 225, 240];
+}
+
+/* 预渲染 8 色 × 4 尺寸共 32 张精灵 —— 绝不逐帧 createRadialGradient */
+const SPRITE = {};
+const SIZE_PX = [9, 15, 24, 40];
+const DRAW_PX = [2.4, 4.6, 8.5, 15.5];
+const PALETTE = [];
+function buildSprites() {
+  for (let i = 0; i < 8; i++) PALETTE.push(starColor(i / 7));
+  SIZE_PX.forEach((sz, si) => {
+    PALETTE.forEach((col, ci) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = sz;
+      const g = c.getContext('2d');
+      const rg = g.createRadialGradient(sz/2, sz/2, 0, sz/2, sz/2, sz/2);
+      const cs = col[0] + ',' + col[1] + ',' + col[2];
+      rg.addColorStop(0.00, 'rgba(' + cs + ',1)');
+      rg.addColorStop(0.10, 'rgba(' + cs + ',0.62)');
+      rg.addColorStop(0.32, 'rgba(' + cs + ',0.13)');
+      rg.addColorStop(1.00, 'rgba(' + cs + ',0)');
+      g.fillStyle = rg;
+      g.fillRect(0, 0, sz, sz);
+      SPRITE[si + '_' + ci] = c;
+    });
+  });
+}
+
+function build() {
+  stars = []; dust = []; spikes = [];
+  const R = Math.min(W, H) * 0.47;
+  const cy = H / 2, cx = W / 2;
+
+  function pushStar(r, th, layer) {
+    const L = LAYERS[layer];
+    const x = cx + Math.cos(th) * r;
+    const y = cy + Math.sin(th) * r * 0.56;
+    const hot = Math.min(1, Math.max(0, P.temp + gauss() * 0.17));
+    const mag = Math.pow(Math.random(), 2.8);            // 大部分很暗
+    const si = mag > 0.965 ? 3 : mag > 0.87 ? 2 : mag > 0.55 ? 1 : 0;
+    stars.push({
+      x, y,
+      si,
+      d: DRAW_PX[si] * L.size * (0.85 + mag * 0.5),
+      ci: Math.round(hot * 7),
+      a: (0.14 + mag * 0.95) * L.alpha,
+      layer,
+      tw: Math.random() * 6.2832,
+      fresh: Math.random() < 0.045,
+      val: (Math.random() * 2 - 1) * 0.9,
+      sal: mag
+    });
+  }
+
+  // 旋臂星
+  LAYERS.forEach((L, li) => {
+    const n = Math.round(P.stars * L.count);
+    for (let i = 0; i < n; i++) {
+      const t = Math.pow(Math.random(), 0.62);
+      const r = R * L.scale * t;
+      const arm = i % P.arms;
+      const base = arm * (6.2832 / P.arms);
+      const wind = (r / (R * L.scale)) * P.spin;
+      const spread = 0.26 * (1 - 0.5 * t) + 0.035;
+      pushStar(r, base + wind + gauss() * spread, li);
+    }
+  });
+
+  // 核球：中心更密更暖，把那个空洞填上
+  const bulge = Math.round(P.stars * 0.16);
+  for (let i = 0; i < bulge; i++) {
+    const r = R * Math.abs(gauss()) * 0.19;
+    pushStar(r, Math.random() * 6.2832, 1);
+  }
+
+  // 星芒：只给最亮的 3–5 颗
+  const bright = stars.filter(s => s.a > 0.72).sort((a, b) => b.a - a.a);
+  const ns = Math.min(P.spike, Math.max(0, bright.length));
+  for (let i = 0; i < ns && i < bright.length; i++) {
+    const s = bright[Math.floor(i * 1.7) % bright.length];
+    spikes.push({ x: s.x, y: s.y, len: 16 + s.a * 30, a: 0.5 * s.a,
+                  col: PALETTE[s.ci] });
+  }
+
+  // 尘埃带：沿旋臂内侧的暗丝（比背景更黑才是真星系）
+  const nd = Math.round(P.dust / 100 * 46);
+  for (let k = 0; k < nd; k++) {
+    const arm = k % P.arms;
+    const segs = 26;
+    const pts = [];
+    const r0 = R * rand(0.10, 0.26), r1 = R * rand(0.55, 1.02);
+    for (let j = 0; j < segs; j++) {
+      const f = j / (segs - 1);
+      const r = r0 + (r1 - r0) * f;
+      const base = arm * (6.2832 / P.arms);
+      const th = base + (r / R) * P.spin - 0.13 + gauss() * 0.022;
+      pts.push([cx + Math.cos(th) * r, cy + Math.sin(th) * r * 0.56,
+                2.5 + f * 11 + rand(0, 4)]);
+    }
+    dust.push({ pts, a: rand(0.16, 0.42) });
+  }
+
+  document.getElementById('nstar').textContent = stars.length;
+  document.getElementById('ndust').textContent = dust.length;
+}
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  build();
+}
+
+let t = 0, last = performance.now(), fpsAcc = 0, fpsN = 0, camX = 0, camY = 0;
+
+function draw(now) {
+  const dt = Math.min(80, now - last) / 1000; last = now;
+  t += dt;
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) {
+    document.getElementById('fps').textContent = Math.round(fpsN / fpsAcc);
+    fpsAcc = 0; fpsN = 0;
+  }
+
+  const dAmt = 9 * P.drift;
+  camX = Math.sin(t * 0.11) * dAmt;
+  camY = Math.cos(t * 0.083) * dAmt * 0.6;
+
+  const thinkBoost = P.think ? (1 + 1.6 * (0.5 + 0.5 * Math.sin(t * 1.3))) : 1;
+  const ang = t * BASE_RATE * P.rate * thinkBoost * (P.doubt ? 0.45 : 1);
+  const dim = P.doubt ? 0.6 : 1;
+  const cx = W / 2, cy = H / 2;
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#04070D';
+  ctx.fillRect(0, 0, W, H);
+
+  // 核球辉光
+  const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(W, H) * 0.24);
+  halo.addColorStop(0.00, 'rgba(150,200,240,' + (0.16 * P.gain * dim) + ')');
+  halo.addColorStop(0.35, 'rgba(74,132,190,' + (0.07 * P.gain * dim) + ')');
+  halo.addColorStop(1.00, 'rgba(10,25,45,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+
+  // 尘埃（先画在星下面）
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.lineCap = 'round';
+  const dk = 0.055 + 0.055 * (P.dust / 100);
+  for (const d of dust) {
+    for (let j = 0; j < d.pts.length - 1; j++) {
+      const a = d.pts[j], b = d.pts[j + 1];
+      ctx.strokeStyle = 'rgba(1,3,7,' + (d.a * (P.dust / 70) * dim * 1.4) + ')';
+      ctx.lineWidth = a[2];
+      const ax = a[0]-cx, ay = a[1]-cy, bx = b[0]-cx, by = b[1]-cy;
+      ctx.beginPath();
+      ctx.moveTo(cx + ax*ca - ay*sa + camX*0.35, cy + ax*sa + ay*ca + camY*0.35);
+      ctx.lineTo(cx + bx*ca - by*sa + camX*0.35, cy + bx*sa + by*ca + camY*0.35);
+      ctx.stroke();
+    }
+  }
+
+  // 星
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < stars.length; i++) {
+    const s = stars[i];
+    let ci = s.ci;
+    if (P.mem) {                                  // 记忆语义：冷暖 = valence
+      ci = Math.max(0, Math.min(7, ci - Math.round(s.val * 3)));
+    }
+    const rx = s.x - cx, ry = s.y - cy;
+    const px = cx + rx*ca - ry*sa + camX * (0.45 + s.layer * 0.6);
+    const py = cy + rx*sa + ry*ca + camY * (0.45 + s.layer * 0.6);
+    let a = s.a * P.gain * dim;
+    if (s.fresh) a *= 0.8 + 0.4 * Math.sin(t * 2.2 + s.tw);
+    if (P.think && s.fresh) a *= 1.3;
+    ctx.globalAlpha = Math.min(1, a);
+    const d = s.d;
+    ctx.drawImage(SPRITE[s.si + '_' + ci], px - d/2, py - d/2, d, d);
+  }
+
+  // 星芒
+  ctx.globalAlpha = 1;
+  for (const sp of spikes) {
+    const rx = sp.x - cx, ry = sp.y - cy;
+    const px = cx + rx*ca - ry*sa + camX * 1.15;
+    const py = cy + rx*sa + ry*ca + camY * 1.15;
+    const cs = sp.col.join(',');
+    let g = ctx.createLinearGradient(px - sp.len, py, px + sp.len, py);
+    g.addColorStop(0, 'rgba(' + cs + ',0)');
+    g.addColorStop(0.5, 'rgba(' + cs + ',' + (sp.a * dim) + ')');
+    g.addColorStop(1, 'rgba(' + cs + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px - sp.len, py - 0.6, sp.len * 2, 1.2);
+    g = ctx.createLinearGradient(px, py - sp.len, px, py + sp.len);
+    g.addColorStop(0, 'rgba(' + cs + ',0)');
+    g.addColorStop(0.5, 'rgba(' + cs + ',' + (sp.a * dim * 0.75) + ')');
+    g.addColorStop(1, 'rgba(' + cs + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px - 0.6, py - sp.len, 1.2, sp.len * 2);
+  }
+
+  // 疑惑：暗涡
+  if (P.doubt) {
+    const vr = Math.min(W, H) * 0.085;
+    ctx.globalCompositeOperation = 'source-over';
+    const dg = ctx.createRadialGradient(cx, cy, 0, cx, cy, vr);
+    dg.addColorStop(0.00, 'rgba(1,2,5,0.97)');
+    dg.addColorStop(0.55, 'rgba(5,10,18,0.75)');
+    dg.addColorStop(1.00, 'rgba(5,10,18,0)');
+    ctx.fillStyle = dg;
+    ctx.beginPath(); ctx.arc(cx, cy, vr, 0, 6.2832); ctx.fill();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = 'rgba(143,227,240,' + (0.20 + 0.10 * Math.sin(t * 2)) + ')';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, vr * 1.25, vr * 0.70, -0.4 + t * 0.08, 0, 6.2832);
+    ctx.stroke();
+  }
+
+  // 暗角
+  ctx.globalCompositeOperation = 'source-over';
+  const vig = ctx.createRadialGradient(cx, cy, Math.min(W,H)*0.28, cx, cy, Math.max(W,H)*0.76);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.66)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  document.getElementById('state').textContent =
+    P.doubt ? 'DOUBT' : P.think ? 'THINKING' : P.mem ? 'MEMORY' : 'CALM';
+
+  requestAnimationFrame(draw);
+}
+
+function bind(id, key, fmt, rebuild) {
+  const el = document.getElementById(id);
+  const out = document.getElementById('v-' + id);
+  el.addEventListener('input', () => {
+    P[key] = parseFloat(el.value);
+    out.textContent = fmt(P[key]);
+    if (rebuild) build();
+  });
+  out.textContent = fmt(P[key]);
+}
+bind('stars', 'stars', v => v | 0, true);
+bind('arms', 'arms', v => v | 0, true);
+bind('spin', 'spin', v => v.toFixed(1), true);
+bind('dust', 'dust', v => v | 0, true);
+bind('spike', 'spike', v => v | 0, true);
+bind('gain', 'gain', v => v.toFixed(2), false);
+bind('temp', 'temp', v => v.toFixed(2), true);
+bind('rate', 'rate', v => v.toFixed(1), false);
+bind('drift', 'drift', v => v.toFixed(1), false);
+
+const bT = document.getElementById('b-think'),
+      bD = document.getElementById('b-doubt'),
+      bM = document.getElementById('b-mem');
+bT.onclick = () => { P.think = P.think ? 0 : 1; bT.classList.toggle('on', !!P.think); };
+bD.onclick = () => { P.doubt = P.doubt ? 0 : 1; bD.classList.toggle('on', !!P.doubt); };
+bM.onclick = () => { P.mem = P.mem ? 0 : 1; bM.classList.toggle('on', !!P.mem); };
+document.getElementById('b-hide').onclick = (e) => {
+  const p = document.getElementById('panel');
+  const hidden = p.style.display === 'none';
+  p.style.display = hidden ? '' : 'none';
+  e.target.textContent = hidden ? '收起面板' : '展开面板';
+};
+
+window.addEventListener('resize', resize);
+buildSprites();
+resize();
+requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

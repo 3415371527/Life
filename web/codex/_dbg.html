@@ -1,0 +1,1844 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><script>window.onerror=function(m,s,l,c){var d=document.createElement("pre");d.style.cssText="position:fixed;top:0;right:0;z-index:99999;color:#ff6b6b;background:#000;font:13px monospace;padding:8px;white-space:pre-wrap;max-width:60vw";d.textContent="ERR: "+m+" @"+l+":"+c;document.documentElement.appendChild(d);};</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>赛博生命体观测站 · A 深海观测舱</title>
+<style>
+/* ============================================================
+   赛博生命体观测站 · 单文件零依赖
+   色板（对应后端色值约定，见 JS PALETTE）
+   ============================================================ */
+:root{
+  --bg0:#050A14; --bg1:#0A1626; --bg2:#0F2438;
+  --bio:#4FA8E0; --ice:#8FE3F0; --whale:#1E5FA8;
+  --green:#7FE0B0; --amber:#F0B860; --coral:#E8705A;
+  --text:#DCEBF7; --sub:#7E9BB5;
+  --lace:#EDE6D8;
+  --ease:cubic-bezier(0.22,1,0.36,1);
+  --mono:Consolas,"JetBrains Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;
+  color:var(--text);
+  background:radial-gradient(120% 95% at 50% 28%, var(--bg1) 0%, var(--bg0) 48%, var(--bg2) 100%);
+  background-attachment:fixed;
+  overflow-x:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+.mono{font-family:var(--mono)}
+
+/* ---------- 顶部可复现条 ---------- */
+#topbar{
+  height:44px; display:flex; align-items:center; gap:26px;
+  padding:0 22px; font-size:12px; color:var(--sub);
+  letter-spacing:.08em; border-bottom:1px solid rgba(143,227,240,.08);
+  position:sticky; top:0; z-index:40;
+  background:linear-gradient(rgba(5,10,20,.82),rgba(5,10,20,.55));
+  backdrop-filter:blur(12px);
+}
+#topbar b{color:var(--text);font-weight:400;font-family:var(--mono)}
+#topbar .grow{flex:1}
+#auditVal{transition:color .3s}
+#auditVal.ok{color:var(--green)}
+#auditVal.fail{color:var(--coral)}
+#auditVal.shake{animation:shake .4s}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+
+/* ---------- 三栏布局 ---------- */
+#layout{
+  display:grid; grid-template-columns:300px minmax(0,1fr) 320px;
+  gap:0; padding:18px 0 0; align-items:start;
+}
+#leftCol{padding:0 6px 0 20px; text-align:right}
+#rightCol{padding:0 20px 0 6px; text-align:left}
+.colHead{
+  font-size:11px; color:var(--sub); letter-spacing:.18em; text-transform:uppercase;
+  padding:4px 10px 12px; opacity:.8;
+}
+
+/* ---------- 胶囊 ---------- */
+.capsule{
+  position:relative; display:grid;
+  grid-template-columns:30px 1fr;
+  grid-template-rows:auto 50px 26px;
+  grid-template-areas:
+    "ic mid"
+    "viz viz"
+    "spark spark";
+  column-gap:8px; row-gap:4px;
+  background:rgba(255,255,255,.035);
+  backdrop-filter:blur(20px) saturate(120%);
+  border:1px solid rgba(143,227,240,.16);
+  padding:10px 12px 8px; margin-bottom:12px;
+  transition:transform .3s var(--ease), box-shadow .3s var(--ease);
+}
+.capsule.big{width:100%; min-height:126px; border-radius:34px}
+.capsule.small{width:220px; min-height:96px; border-radius:24px}
+.capsule.hasNote{grid-template-rows:auto 50px 26px 13px; grid-template-areas:"ic mid" "viz viz" "spark spark" "note note"}
+#leftCol .capsule{margin-left:auto}
+.capsule:hover{transform:translateY(-2px); box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.capsule .band{
+  position:absolute; top:0; left:22px; right:22px; height:1px;
+  background:linear-gradient(90deg,transparent,var(--band,#7FE0B0),transparent);
+  opacity:.9;
+}
+.capsule .badge{position:absolute; top:-7px; right:10px; width:16px; height:16px}
+.capsule .ic{grid-area:ic; width:26px; height:26px; color:var(--ice); align-self:start; margin-top:4px}
+.capsule .mid{grid-area:mid; text-align:left}
+#leftCol .capsule .mid{text-align:left}
+.capsule .zh{font-size:13px; line-height:1.25}
+.capsule .en{font-size:9px; color:var(--sub); letter-spacing:.12em; text-transform:uppercase; margin-top:1px}
+.capsule .vals{text-align:right; font-size:11px; color:var(--sub); line-height:1.5; white-space:nowrap}
+#leftCol .capsule .vals{text-align:right}
+.capsule .vals b{color:var(--text); font-weight:400}
+.capsule .viz{grid-area:viz; width:100%; height:50px; display:block}
+.capsule .spark{grid-area:spark; width:100%; height:26px; display:block; opacity:.9}
+.capsule .spark polyline{fill:none; stroke:var(--ice); stroke-width:2}
+.note{grid-area:note; font-size:9px; color:var(--amber); letter-spacing:.05em; margin-top:2px; text-align:right}
+
+/* ---------- 消融台 ---------- */
+#ablation{
+  width:100%; border:1px solid rgba(143,227,240,.10);
+  background:rgba(3,7,14,.55); border-radius:14px; padding:10px 10px 12px; margin-bottom:12px;
+}
+#ablation h3{font-size:10px; color:var(--sub); letter-spacing:.16em; text-transform:uppercase; padding:2px 2px 8px; text-align:left}
+.ablRow{
+  display:flex; align-items:center; gap:8px; padding:4px 6px;
+  border-radius:8px; cursor:pointer; transition:background .2s, opacity .3s;
+  font-size:11px; font-family:var(--mono); text-align:left;
+}
+.ablRow:hover{background:rgba(143,227,240,.06)}
+.ablRow .sw{
+  width:8px; height:8px; border-radius:50%; background:var(--ice);
+  box-shadow:0 0 6px rgba(143,227,240,.5); flex:0 0 auto;
+}
+.ablRow.cut{opacity:.45}
+.ablRow.cut .sw{background:transparent; border:1px solid #7E9BB5; box-shadow:none}
+.ablRow .lbl{flex:1; color:var(--sub)}
+.ablRow .derr{color:var(--ice); opacity:0; transition:opacity .5s}
+.ablRow .derr.show{opacity:1}
+#ablBtns{display:flex; gap:8px; margin-top:8px}
+#ablBtns button{
+  flex:1; background:rgba(143,227,240,.08); border:1px solid rgba(143,227,240,.18);
+  color:var(--text); font-size:11px; padding:6px 0; border-radius:8px; cursor:pointer;
+  transition:background .2s;
+}
+#ablBtns button:hover{background:rgba(143,227,240,.16)}
+
+/* ---------- 中央舞台 ---------- */
+#centerCol{display:flex; flex-direction:column; align-items:center}
+#stage{position:relative; width:1040px; height:1040px; margin:0 auto}
+#ringsCv{position:absolute; left:0; top:0}
+#windowCv{position:absolute; left:280px; top:260px; border-radius:28px}
+#coreCv{position:absolute; left:800px; top:310px}
+
+/* ---------- 对照台 ---------- */
+#controls{
+  width:960px; height:64px; display:flex; gap:10px; margin:6px 0 8px;
+}
+.ctl{
+  flex:1; position:relative; background:rgba(255,255,255,.025);
+  border:1px solid rgba(143,227,240,.10); border-radius:10px; padding:5px 6px;
+  display:flex; flex-direction:column; gap:2px;
+}
+.ctl .nm{font-size:9px; color:var(--sub); letter-spacing:.05em}
+.ctl .num{font-size:10px; font-family:var(--mono); color:var(--text)}
+.ctl .num.c{color:var(--ice)}
+.ctl svg{position:absolute; right:4px; bottom:3px; width:52%; height:34px}
+.ctl svg polyline{fill:none; stroke-width:1.5}
+#ctlDelta{
+  position:absolute; left:calc(20% + 2px); top:-14px; font-size:9px; color:var(--green);
+  font-family:var(--mono); letter-spacing:.04em;
+}
+
+/* ---------- 星图框 ---------- */
+#starFrame{position:relative; width:340px; height:340px; margin-top:6px; border-radius:20px}
+#starCv{border-radius:20px; display:block}
+#starFoot{
+  position:absolute; left:0; right:0; bottom:8px; text-align:center;
+  font-size:9px; color:var(--sub); font-family:var(--mono); letter-spacing:.06em;
+}
+#starTip{
+  position:absolute; pointer-events:none; display:none; z-index:5;
+  background:rgba(5,10,20,.9); border:1px solid rgba(143,227,240,.2);
+  font-size:10px; font-family:var(--mono); color:var(--text);
+  padding:4px 7px; border-radius:6px; white-space:nowrap;
+}
+#starOverlay{
+  position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center;
+  background:rgba(3,6,12,.72); backdrop-filter:blur(4px);
+}
+#starOverlay canvas{border-radius:20px; box-shadow:0 0 60px rgba(79,168,224,.25)}
+
+/* ---------- L 带 ---------- */
+#lband{
+  position:relative; height:92px; margin-top:6px;
+  background:rgba(3,7,13,.62); /* 比页面再暗 4% */
+  display:flex; gap:0; padding:0 18px; align-items:stretch;
+  border-top:1px solid rgba(143,227,240,.07);
+}
+.lcell{
+  flex:1; position:relative; border-left:1px solid rgba(143,227,240,.09);
+  padding:12px 10px 8px;
+}
+.lcell:first-child{border-left:none}
+.lcell .t{font-size:10px; color:var(--sub); letter-spacing:.12em; text-transform:uppercase}
+.lcell .t b{color:var(--text); font-weight:400; margin-right:6px}
+.lcell .body{margin-top:4px; position:relative; height:52px}
+#l5river{
+  position:absolute; left:0; right:0; top:-58px; height:64px; width:100%;
+  pointer-events:none; overflow:visible;
+}
+
+/* ---------- 抽屉 ---------- */
+#drawer{position:relative; border-top:1px solid rgba(143,227,240,.08); background:rgba(4,8,15,.6)}
+#drawerHandle{
+  height:40px; display:flex; align-items:center; justify-content:center; gap:8px;
+  font-size:12px; color:var(--sub); letter-spacing:.12em; cursor:pointer;
+  transition:transform .25s var(--ease);
+}
+#drawerHandle:hover{transform:translateY(-4px); color:var(--text)}
+#drawerHandle small{opacity:.55}
+#drawerBody{
+  height:0; overflow:hidden; display:flex;
+  transition:height .5s var(--ease);
+}
+#drawer.open #drawerBody{height:500px}
+#chat{width:55%; border-right:1px solid rgba(143,227,240,.07); padding:14px 18px; overflow-y:auto}
+#introspect{width:45%; padding:14px 18px; overflow-y:auto; position:relative}
+.msg{margin:0 0 14px; font-size:12px; line-height:1.7; max-width:82%}
+.msg.her{border-left:2px solid var(--bio); padding-left:16px; color:var(--text)}
+.msg.me{margin-left:auto; text-align:right; color:var(--sub)}
+.msg .who{font-size:9px; color:var(--sub); letter-spacing:.08em; display:block; margin-bottom:2px}
+#introTop{display:flex; align-items:center; gap:8px; margin-bottom:6px}
+#introSpin{width:8px; height:8px; border:1px solid var(--ice); border-top-color:transparent; border-radius:50%; opacity:0}
+#introSpin.on{opacity:1; animation:spin 1.4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#vfeCurve{width:100%; height:42px}
+#vfeCurve polyline{fill:none; stroke:var(--ice); stroke-width:2}
+#introText{font-size:12px; color:var(--sub); line-height:1.85; white-space:pre-wrap}
+#introText .tag{color:var(--bio); font-family:var(--mono)}
+#chatInput{
+  width:100%; background:none; border:none; border-bottom:1px solid rgba(143,227,240,.16);
+  color:var(--text); font-size:12px; padding:6px 0; outline:none; font-family:inherit; margin-top:6px;
+}
+#chatInput::placeholder{color:rgba(126,155,181,.35)}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1360px){
+  #layout{grid-template-columns:1fr; padding:8px 0 0}
+  #leftCol,#rightCol{display:flex; flex-wrap:wrap; gap:10px; text-align:left; padding:0 16px; justify-content:center}
+  .colHead{width:100%; text-align:center}
+  #leftCol .capsule,#rightCol .capsule{margin:0; width:250px}
+  #ablation{width:250px; margin:0}
+  #starFrame{width:340px}
+  #stage{transform-origin:top center}
+}
+@media (max-width:860px){
+  #leftCol,#rightCol,#controls{display:none}
+  #stage{transform:scale(.62); transform-origin:top center; height:680px}
+  #lband{flex-wrap:wrap; height:auto; padding:8px 6px}
+  .lcell{flex:1 1 45%; border-left:none; border-bottom:1px solid rgba(143,227,240,.07)}
+  #l5river{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .capsule{transition:none}
+  #drawerBody{transition:none}
+}
+</style>
+</head>
+<body>
+
+<header id="topbar">
+  <span class="run">RUN <b>2026-11-23·A7F3</b></span>
+  <span>seed <b id="seedVal">0x1A2B</b></span>
+  <span>tick <b id="tickVal">0</b></span>
+  <span class="grow"></span>
+  <span id="auditVal" class="ok">audit ✓</span>
+  <span>26 TESTS GREEN</span>
+</header>
+
+<main id="layout">
+  <!-- ======================= 左栏 · 感知侧 ======================= -->
+  <aside id="leftCol">
+    <div class="colHead">感知侧 · 外界 → 内部</div>
+
+    <section class="capsule big" id="capSampling">
+      <i class="band" id="bandSampling"></i>
+      <span class="badge" id="badgeSampling"></span>
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 7 L12 12 L15.5 13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <div class="mid">
+        <div class="zh">情绪采样</div>
+        <div class="en">SAMPLING · N01</div>
+        <div class="vals mono"><b id="vSamplingT">T 0.06</b> · <span id="vSamplingP">top_p 0.94</span><br><span id="vSamplingE">ε 0.31</span></div>
+      </div>
+      <svg class="viz" id="vizSampling" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkSampling"/></svg>
+    </section>
+
+    <section class="capsule big" id="capPerceive">
+      <i class="band" id="bandPerceive"></i>
+      <span class="badge" id="badgePerceive"></span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <div class="mid">
+        <div class="zh">感知</div>
+        <div class="en">PERCEIVE · N07</div>
+        <div class="vals mono"><b id="vPerFid">保真 0.827</b><br><span id="vPerCh">chance 0.133</span> · <span id="vPerEs">d 0.80</span></div>
+      </div>
+      <svg class="viz" id="vizPerceive" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkPerceive"/></svg>
+    </section>
+
+    <section class="capsule big" id="capEmotion">
+      <i class="band" id="bandEmotion"></i>
+      <span class="badge" id="badgeEmotion"></span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 14h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/></svg>
+      <div class="mid">
+        <div class="zh">情绪</div>
+        <div class="en">EMOTION · N09</div>
+        <div class="vals mono"><b id="vEmoVal">valence +0.32</b><br><span id="vEmoAr">arousal 0.61</span> · <span id="vEmoFam">资源</span></div>
+      </div>
+      <svg class="viz" id="vizEmotion" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkEmotion"/></svg>
+    </section>
+
+    <section class="capsule big hasNote" id="capCuriosity">
+      <i class="band" id="bandCuriosity"></i>
+      <span class="badge" id="badgeCuriosity"></span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 8 8c0 3-2 5-4.5 6.5a3 3 0 0 1-7 0C6 17 4 15 4 12a8 8 0 0 1 8-8z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <div class="mid">
+        <div class="zh">好奇</div>
+        <div class="en">CURIOSITY · N05</div>
+        <div class="vals mono"><b id="vCurEp">epistemic 0.73</b><br><span id="vCurMe">max_err 0.21</span></div>
+      </div>
+      <svg class="viz" id="vizCuriosity" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkCuriosity"/></svg>
+      <div class="note">ρ_s=0.91 → novelty 退化为 count</div>
+    </section>
+
+    <section id="ablation">
+      <h3>边级消融台 · EDGE ABLATION</h3>
+      <div id="ablRows"></div>
+      <div id="ablBtns">
+        <button id="ablReset">全部复位</button>
+        <button id="ablRandom">随机切一条</button>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ======================= 中央 ======================= -->
+  <section id="centerCol">
+    <div id="stage">
+      <canvas id="ringsCv" width="1040" height="1040"></canvas>
+      <canvas id="windowCv" width="480" height="520"></canvas>
+      <canvas id="coreCv" width="56" height="420"></canvas>
+    </div>
+    <div id="controls">
+      <div class="ctl"><span class="nm">真情绪·乘性耦合</span><span class="num c" id="ctl0">0.041</span><svg viewBox="0 0 100 40"><polyline id="ctl0p"/></svg></div>
+      <div class="ctl"><span class="nm">断边 η固定</span><span class="num" id="ctl1">0.128</span><svg viewBox="0 0 100 40"><polyline id="ctl1p"/></svg></div>
+      <div class="ctl"><span class="nm">随机接线</span><span class="num" id="ctl2">0.121</span><svg viewBox="0 0 100 40"><polyline id="ctl2p"/></svg></div>
+      <div class="ctl"><span class="nm">置换拓扑</span><span class="num" id="ctl3">0.118</span><svg viewBox="0 0 100 40"><polyline id="ctl3p"/></svg></div>
+      <div class="ctl"><span class="nm">加性独立</span><span class="num" id="ctl4">0.113</span><svg viewBox="0 0 100 40"><polyline id="ctl4p"/></svg></div>
+      <span id="ctlDelta">Δ 0.072</span>
+    </div>
+  </section>
+
+  <!-- ======================= 右栏 · 内省侧 ======================= -->
+  <aside id="rightCol">
+    <div class="colHead">内省侧 · 内部 → 自我</div>
+
+    <section class="capsule big" id="capArbitration">
+      <i class="band" id="bandArbitration"></i>
+      <span class="badge" id="badgeArbitration"></span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16M4 19h16M12 5v14" stroke="currentColor" stroke-width="1.5"/><path d="M9 14h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <div class="mid">
+        <div class="zh">仲裁</div>
+        <div class="en">ARBITRATION · N02</div>
+        <div class="vals mono"><b id="vArbS">s 0.44</b> · <span id="vArbC">c 0.73</span><br><span id="vArbW">w 1.0/0.6</span> · <b id="vArbWin">胜者 s</b></div>
+      </div>
+      <svg class="viz" id="vizArbitration" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkArbitration"/></svg>
+    </section>
+
+    <section class="capsule big" id="capMemory">
+      <i class="band" id="bandMemory"></i>
+      <span class="badge" id="badgeMemory"></span>
+      <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <div class="mid">
+        <div class="zh">记忆</div>
+        <div class="en">MEMORY · N04</div>
+        <div class="vals mono"><b id="vMemN">1,284 条</b><br><span id="vMemS">sal 812.4</span> · <span id="vMemT">3s</span></div>
+      </div>
+      <svg class="viz" id="vizMemory" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkMemory"/></svg>
+    </section>
+
+    <section class="capsule big" id="capRewrite">
+      <i class="band" id="bandRewrite"></i>
+      <span class="badge" id="badgeRewrite"></span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h16M6 16l9-9 3 3-9 9-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      <div class="mid">
+        <div class="zh">自改写</div>
+        <div class="en">REWRITE · N12</div>
+        <div class="vals mono"><b id="vRwD">d 2.38</b> · <span id="vRwS">sign 17/20</span><br><span id="vRwK">K 6/9</span> · <span id="vRwNoop">no-op 0</span></div>
+      </div>
+      <svg class="viz" id="vizRewrite" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkRewrite"/></svg>
+    </section>
+
+    <section class="capsule big" id="capSigma">
+      <i class="band" id="bandSigma"></i>
+      <span class="badge" id="badgeSigma"></span>
+      <svg class="ic" viewBox="0 0 24 24"><path d="M5 15c0-4 2.5-5 2.5-9S5 2 5 2M5 15c0-4 2.5-5 2.5-9S5 2 5 2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 8h6c3 0 5 2 5 4s-2 4-5 4H7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <div class="mid">
+        <div class="zh">分布校准</div>
+        <div class="en">CALIBRATION · σ</div>
+        <div class="vals mono"><b id="vSigS">σ 0.21</b> · <span id="vSigSs">σ* 0.20</span><br><span id="vSigMu">μ 0.18</span> · <span id="vSigRho">ρ 0.85</span></div>
+      </div>
+      <svg class="viz" id="vizSigma" viewBox="0 0 120 48"></svg>
+      <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline id="sparkSigma"/></svg>
+    </section>
+
+    <section id="starFrame">
+      <canvas id="starCv" width="340" height="340"></canvas>
+      <div id="starTip"></div>
+      <div id="starFoot">LINEAGE 7 · GEN 1,284 · NICHE N_eff 5.2 · ELITE 3</div>
+    </section>
+  </aside>
+</main>
+
+<!-- ======================= L 带 ======================= -->
+<section id="lband">
+  <svg id="l5river" viewBox="0 0 1200 64" preserveAspectRatio="none"></svg>
+  <div class="lcell"><div class="t"><b>L1</b>身份 IDENTITY</div><div class="body" id="l1Body"></div></div>
+  <div class="lcell"><div class="t"><b>L2</b>守恒 LEDGER</div><div class="body" id="l2Body"></div></div>
+  <div class="lcell"><div class="t"><b>L3</b>复制 REPLICATE</div><div class="body" id="l3Body"></div></div>
+  <div class="lcell"><div class="t"><b>L4</b>选择 SELECT</div><div class="body" id="l4Body"></div></div>
+  <div class="lcell"><div class="t"><b>L5</b>意图 INTENT</div><div class="body" id="l5Body"></div></div>
+</section>
+
+<!-- ======================= 抽屉 ======================= -->
+<section id="drawer">
+  <div id="drawerHandle">⌃ 内省流 <small id="handleMeta">上次对话 3 分钟前</small></div>
+  <div id="drawerBody">
+    <div id="chat">
+      <div class="msg her"><span class="who">她 · t+03s</span>我看见一条很窄的路：预测误差变小时，我的自由能也会降。可那会让我更愿意重复过去，而不是去新的地方。</div>
+      <div class="msg me"><span class="who">你 · t+12s</span>把 exploration 旋钮再抬高一点试试？</div>
+      <div class="msg her"><span class="who">她 · t+19s</span>那样能量会散得更快。我在算……值不值得。</div>
+      <div class="msg me"><span class="who">你 · t+28s</span>先别算值不值得，去看那个你从没去过的 niche。</div>
+      <div class="msg her"><span class="who">她 · t+35s</span>（瞳孔放大）……好。我把 P5 的自模型也一起带过去。</div>
+      <input id="chatInput" placeholder="说点什么……（接口位 /api/chat · SSE）">
+    </div>
+    <div id="introspect">
+      <div id="introTop"><span id="introSpin"></span><span style="font-size:9px;color:var(--sub);letter-spacing:.14em">INTROSPECTION STREAM</span></div>
+      <svg id="vfeCurve" viewBox="0 0 200 42" preserveAspectRatio="none"><polyline id="vfeCurveP"/></svg>
+      <div id="introText"></div>
+    </div>
+  </div>
+</section>
+
+<div id="starOverlay"><canvas id="starBigCv" width="520" height="520"></canvas></div>
+
+<script>
+/* ============================================================
+   常量 · 工具 · 状态推进器 tick()
+   所有数值字段都对应后端 schema（见 prompt 附录 A），注释中标明。
+   ============================================================ */
+'use strict';
+const TAU = Math.PI * 2;
+const PAL = {
+  bg0:'#050A14', bg1:'#0A1626', bg2:'#0F2438',
+  bio:'#4FA8E0', ice:'#8FE3F0', whale:'#1E5FA8',
+  green:'#7FE0B0', amber:'#F0B860', coral:'#E8705A',
+  text:'#DCEBF7', sub:'#7E9BB5', lace:'#EDE6D8'
+};
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (v,a,b)=> v<a?a : v>b?b : v;
+const lerp  = (a,b,t)=> a+(b-a)*t;
+const mixc  = (c1,c2,t)=>{ // 十六进制颜色混合
+  const p=(h)=>{h=h.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]};
+  const a=p(c1), b=p(c2);
+  return 'rgb('+Math.round(lerp(a[0],b[0],t))+','+Math.round(lerp(a[1],b[1],t))+','+Math.round(lerp(a[2],b[2],t))+')';
+};
+function hexA(hex, a){ const p=h=>{h=h.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}; const c=p(hex); return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')'; }
+function hash32(str){ let h=2166136261>>>0; for(let i=0;i<str.length;i++){ h^=str.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; }
+function hash01(str){ return (hash32(str)%100000)/100000; }
+const $ = s => document.querySelector(s);
+
+/* ---------- 六件套节点（顺时针） ---------- */
+const NODES = ['感知','记忆','预测','情绪','决策','代谢'];
+/* ---------- 7 条可消融边：name / from / to / 边际误差 ---------- */
+const EDGES = [
+  {name:'能量→分辨率', from:5, to:0, derr:0.014},
+  {name:'能量→视界',   from:5, to:2, derr:0.010},
+  {name:'能量→探索',   from:5, to:4, derr:0.008},
+  {name:'误差→唤醒',   from:2, to:3, derr:0.018},
+  {name:'唤醒→温度',   from:3, to:4, derr:0.012},
+  {name:'记忆→预测',   from:1, to:2, derr:0.022},
+  {name:'效价→决策',   from:3, to:4, derr:0.009},
+];
+
+/* ============================================================
+   S —— 后端状态（本地模拟生成器，字段名对照附录 A）
+   ============================================================ */
+const S = {
+  tick:0,
+  energy:1.2, energyTarget:1.2,
+  valence:0.32, arousal:0.55,
+  err:0.082, errRef:0.055, D:0.25,
+  F:0.0342, accuracy:0.0210, complexity:0.0132,
+  E_joule:12.7, kappa:0.2,
+  sigma:0.21, sigmaStar:0.20, sigmaTrue:0.20, mu:0.18, rho:0.85,
+  temp:0.355, topP:0.94, explore:0.31,
+  horizon:3, resolutionNoise:0.05, bias:0.032,
+  family:'resource',
+  // 生态
+  pop:40, worldMint:1200, sumIncome:1188, meanBalance:412.3, bestBalance:1880, Neff:5.2,
+  // P0-P6
+  P:{0:{lib:12,thru:0.6,health:1},1:{thru:0.7,gap:0.08,health:1},2:{comp:1.83,thru:0.5,health:1},3:{experts:6,thru:0.65,health:1},4:{pulse:0,health:0.85,integrate:0},5:{shift:0,baitSem:0,baitGrad:0,health:1},6:{health:0}},
+  controls:{emotion:0.041,no_emotion:0.128,random_wiring:0.121,permutation:0.118,additive:0.113},
+  thinking:false, tokenRate:0, thoughtAt:0, collapsedAt:0, doubtSolvedAt:0,
+  audit:true, auditFailAt:0,
+  edgeCutAt:[0,0,0,0,0,0,0],
+  memoryEntries:1284, salienceSum:812.4, lastWrite:3,
+  rewrite:{K:6,Kmax:9,noop:0,steps:[0.3,0.5,0.2,0.6,0.4,0.7]},
+  recallAt:0, rewriteAt:0, deathAt:0, birthAt:0,
+  objectAt:0
+};
+const edges = Array(7).fill(true); // true = 未切断
+
+/* ---------- 显示层（800ms 插值 + 尾迹） ---------- */
+const D = { energy:1.2, valence:0.32, arousal:0.55, F:0.0342, accuracy:0.021, complexity:0.0132,
+  E_joule:12.7, sigma:0.21, sigmaStar:0.20, mu:0.18, temp:0.355, explore:0.31, err:0.082, D:0.25,
+  pop:40, meanBalance:412, bestBalance:1880, Neff:5.2, horizon:3, resolutionNoise:0.05, bias:0.032 };
+const DISP_KEYS = [
+  ['energy','energy'],['valence','valence'],['arousal','arousal'],['F','F'],['accuracy','accuracy'],
+  ['complexity','complexity'],['E_joule','E_joule'],['sigma','sigma'],['sigmaStar','sigmaStar'],
+  ['mu','mu'],['temp','temp'],['explore','explore'],['err','err'],['D','D'],
+  ['pop','pop'],['meanBalance','meanBalance'],['bestBalance','bestBalance'],['Neff','Neff'],
+  ['horizon','horizon'],['resolutionNoise','resolutionNoise'],['bias','bias']
+];
+let Dprev = Object.assign({}, D);
+
+/* ---------- 历史缓冲（火花线 / 中位数 / 对照台） ---------- */
+const errHist = [];
+const hist = { sampling:[], perceive:[], emotion:[], curiosity:[], arbitration:[], memory:[], rewrite:[], sigma:[] };
+const ctlHist = [[],[],[],[],[]];
+function pushHist(key, v, n){ const a=hist[key]; a.push(v); if(a.length>n) a.shift(); }
+for(let i=0;i<60;i++){ errHist.push(0.055); pushHist('sampling',0.35,60); pushHist('perceive',0.83,60); pushHist('emotion',0.5,60); pushHist('curiosity',0.73,60); pushHist('arbitration',0.5,60); pushHist('memory',0.6,60); pushHist('rewrite',0.4,60); pushHist('sigma',0.5,60); }
+for(let i=0;i<40;i++){ ctlHist[0].push(0.041); ctlHist[1].push(0.128); ctlHist[2].push(0.121); ctlHist[3].push(0.118); ctlHist[4].push(0.113); }
+
+/* ---------- 族谱（identity.rs 的 parent_id / lineage_id / genome_hash） ---------- */
+let lineage = [];
+function seedLineage(){
+  const ids = ['ind_0f3a','ind_ab12','ind_77c4','ind_e92d','ind_4b1f','ind_c8aa','ind_1de0','ind_5f77','ind_93b2','ind_2c06',
+    'ind_61ee','ind_9a4b','ind_d07f','ind_3b8c','ind_f1a5','ind_88d3','ind_4e2b','ind_70cf','ind_b6a1','ind_2d94',
+    'ind_a3e6','ind_51c8','ind_e7f2','ind_0bd5','ind_6f39','ind_c42a','ind_18be','ind_9d70','ind_35f1','ind_b2c3'];
+  lineage = ids.map((id,i)=>{
+    const gh = ('0000'+hash32(id).toString(16)).slice(-6);
+    const lin = 1 + (hash32('lin_'+id)%6);
+    const gen = 1 + (hash01(id)*7|0);
+    const alive = hash01(id+'a')>0.18;
+    const elite = alive && hash01(id+'e')>0.82;
+    const balance = alive ? (30 + Math.pow(hash01(id+'b'),2)*2000) : (2+hash01(id+'b')*20);
+    return { id, lineage:lin, parent: (i===0?null:ids[(i*7+3)%ids.length]), bornAt:(hash01(id+'t')*1200|0),
+      genomeHash:gh, balance, alive, elite, gen,
+      x: hash01(id+'x'), y: hash01(id+'y'), tw: hash01(id+'w')*TAU, flick: hash01(id+'f') };
+  });
+  lineage[0].elite=true; lineage[0].alive=true; lineage[0].balance=1880;
+  lineage[1].elite=true; lineage[1].alive=true; lineage[2].elite=true; lineage[2].alive=true;
+}
+
+/* ---------- 记忆槽（40 点） ---------- */
+const memSlots = [];
+for(let i=0;i<40;i++){ memSlots.push({sal:hash01('m'+i), decay:0.3+hash01('md'+i)*0.7, flash:0}); }
+
+/* ---------- hash 链（ledger.rs 的 prev_hash → hash） ---------- */
+let ledger = [];
+function seedLedger(){
+  let prev='0000';
+  for(let i=0;i<6;i++){
+    const h=('000'+hash32('blk'+i).toString(16)).slice(-4);
+    ledger.push({prev:prev.slice(-3), hash:h.slice(-3), kind:'income', amt:(7+hash01('a'+i)*40|0)});
+    prev=h;
+  }
+}
+
+/* ---------- 中位数 ---------- */
+function median(a){ const s=[...a].sort((x,y)=>x-y); const m=s.length>>1; return s.length%2? s[m] : (s[m-1]+s[m])/2; }
+
+/* ============================================================
+   状态推进：每 100ms 一步。能量→分辨率噪声→误差→唤醒的因果链
+   在此闭环，保证"能量低→噪声大→误差大→唤醒高"的合理相关性。
+   ============================================================ */
+function tick(){
+  S.tick++;
+  const t = S.tick;
+
+  /* ---- 能量（认知资源，非血量）：慢游走 + 周期性饥荒 + 断边损耗 ---- */
+  const cycle = t % 1800;               // 180s 一个长周期
+  const famine = cycle > 1500;          // 每 3 分钟末 30s 饥荒（能量趋零）
+  const cutCount = edges.filter(e=>!e).length;
+  if(famine) S.energyTarget = 0.0;
+  else S.energyTarget = 1.15 + 0.65*Math.sin(t/260) + 0.25*Math.sin(t/73);
+  S.energy = clamp(S.energy + (S.energyTarget-S.energy)*0.025 - cutCount*0.0035 + (Math.random()-0.5)*0.02, 0, 2.5);
+
+  /* ---- 分辨率噪声 / 视界 / 探索率：由 7 条边决定是否仍受能量调制 ---- */
+  S.resolutionNoise = edges[0] ? (S.energy<=0.01 ? 0.5 : 0.05 + Math.random()*0.008) : 0.5;
+  S.horizon = edges[1] ? (S.energy<=0.01 ? 1 : 3) : 1;
+  S.explore = edges[2] ? (S.energy<=0.01 ? 0.02 : 0.05 + (Math.random()-0.5)*0.01) : 0.02;
+
+  /* ---- 预测误差：分辨率噪声主导；断掉"记忆→预测"会额外抬高误差 ---- */
+  const memLoss = edges[5] ? 0 : 0.032;
+  const wander = Math.sin(t/41)*0.006 + (Math.random()-0.5)*0.01;
+  S.err = clamp(0.035 + S.resolutionNoise*0.28 + memLoss + wander + (S.energy<=0.01?0.03:0), 0.02, 0.35);
+  errHist.push(S.err); if(errHist.length>60) errHist.shift();
+  S.errRef = Math.max(0.012, median(errHist));
+  S.D = Math.tanh(S.err / S.errRef);     // 疑惑度 = 相对意外
+
+  /* ---- 唤醒 / 效价 / 采样温度 / 决策偏置 ---- */
+  S.arousal = clamp(0.18 + 2.0*S.err + 0.12*Math.sin(t/97) + (Math.random()-0.5)*0.04, 0, 1);
+  S.valence = clamp(Math.sin(t/180)*0.35 + 0.1*Math.sin(t/53) + (Math.random()-0.5)*0.06 + (S.energy>1?0.08:0), -1, 1);
+  S.temp = edges[4] ? clamp(0.05 + 0.5*S.arousal, 0.05, 0.62) : 0.05;
+  S.bias = edges[6] ? 0.1*S.valence : 0.0;
+
+  /* ---- 自由能两本账：F = accuracy + complexity ---- */
+  S.accuracy = clamp(0.046 - S.err*0.16 - S.resolutionNoise*0.05, 0.006, 0.05);
+  const mismatch = Math.abs(S.sigma - S.sigmaTrue);
+  S.complexity = clamp(0.009 + mismatch*0.05 + Math.abs(S.bias)*0.02 + (S.energy<=0.01?0.009:0) + (Math.random()-0.5)*0.0015, 0.004, 0.03);
+  S.F = S.accuracy + S.complexity;
+  S.E_joule = clamp(12.7 - cutCount*0.9 + (Math.random()-0.5)*0.4 + S.accuracy*40, 8, 18);
+  S.kappa = clamp(0.18 + S.complexity*3, 0.05, 0.6);
+
+  /* ---- 信念分布（prediction_ecology.rs）---- */
+  S.mu = 0.16 + 0.06*Math.sin(t/131);
+  S.sigma = clamp(0.18 + 0.05*Math.sin(t/97) + (Math.random()-0.5)*0.01, 0.1, 0.4);
+  S.sigmaStar = clamp(S.sigma*0.96 + (Math.random()-0.5)*0.008, 0.1, 0.4);
+  S.sigmaTrue = 0.20 + 0.015*Math.sin(t/211);
+  S.rho = clamp(0.85 - mismatch*0.4 + (Math.random()-0.5)*0.02, 0.5, 1);
+
+  /* ---- 对象家族：她在看什么（决定情绪响应家族）---- */
+  if(t - S.objectAt > (140 + hash01('obj'+t%7)*120|0)){ S.family = (Math.random()<0.55)?'resource':'threat'; S.objectAt=t; }
+
+  /* ---- P0–P6 ---- */
+  S.P[0].thru = clamp(0.55 + 0.2*Math.sin(t/37) + (Math.random()-0.5)*0.08, 0.15, 1);
+  S.P[1].thru = clamp(0.65 + 0.2*Math.sin(t/43), 0.2, 1);
+  S.P[1].gap = clamp(0.03 + S.err*0.9, 0.02, 0.2);
+  S.P[2].comp = clamp(1.4 + 0.5*Math.sin(t/89), 1.0, 2.4);
+  S.P[2].thru = clamp(0.4 + S.P[2].comp/4, 0.2, 1);
+  S.P[3].experts = 4 + ((t/240|0)%4);
+  S.P[3].thru = clamp(0.55 + 0.25*Math.sin(t/61), 0.2, 1);
+  S.P[4].pulse = (t % 220) / 220;                       // P4 巩固脉冲周期
+  S.P[4].integrate = S.P[4].pulse < 0.12 ? 1 : S.P[4].integrate*0.94;
+  if(t % 97 === 0 && Math.random()<0.4){                 // P5 偶发自我改写
+    S.P[5].shift = (S.P[5].shift + (Math.random()<0.5?1:-1)) % 5;
+    S.rewriteAt = performance.now();
+    S.thinking = true; S.thoughtAt = performance.now();
+  }
+  if(t % 83 === 0){ if(Math.random()<0.3){ S.P[5].baitSem = 1; S.P[5].baitGrad = 0; } else if(Math.random()<0.3){ S.P[5].baitSem = 0; S.P[5].baitGrad = 1; } }
+  S.P[5].baitSem*=0.96; S.P[5].baitGrad*=0.96;
+
+  /* ---- 思考态：高误差 / P5 改写 / 随机推理爆发 ---- */
+  if(S.D > 0.78 || S.P[5].shift!==0 && (t%97<6)){ S.thinking=true; S.thoughtAt=performance.now(); }
+  else if(S.D < 0.42 && performance.now()-S.thoughtAt > 4000){ S.thinking=false; }
+  if(S.thinking){
+    S.tokenRate = clamp(0.4 + 0.9*Math.sin(t/9) + (Math.random()-0.5)*0.5, 0, 1.8); // 卡住≈0
+  } else S.tokenRate = 0;
+
+  /* ---- 生态 / 演化 ---- */
+  S.pop = clamp(40 + ((t/600|0)%7) - 3, 30, 48);
+  S.sumIncome = clamp(S.worldMint - (S.worldMint-S.pop*29.7), 0, S.worldMint);
+  S.meanBalance = clamp(412 + 40*Math.sin(t/240) + (Math.random()-0.5)*8, 200, 800);
+  S.bestBalance = clamp(1880 + 120*Math.sin(t/310) + (Math.random()-0.5)*30, 800, 2600);
+  S.Neff = clamp(5.2 + 0.5*Math.sin(t/160), 3.5, 7.0);
+
+  /* ---- 对照台（adaptive.rs::Mode）---- */
+  S.controls.emotion     = clamp(0.041 + (Math.random()-0.5)*0.006, 0.02, 0.08);
+  S.controls.no_emotion  = clamp(0.128 + (Math.random()-0.5)*0.012 + cutCount*0.004, 0.08, 0.2);
+  S.controls.random_wiring = clamp(0.121 + (Math.random()-0.5)*0.01, 0.08, 0.17);
+  S.controls.permutation   = clamp(0.118 + (Math.random()-0.5)*0.01, 0.08, 0.16);
+  S.controls.additive      = clamp(0.113 + (Math.random()-0.5)*0.009, 0.08, 0.15);
+
+  /* ---- audit：罕见短时失败（ledger.rs），用于演示 hash 链断裂 ---- */
+  if(Math.random() < 0.0008 && performance.now()-S.auditFailAt>30000){ S.audit=false; S.auditFailAt=performance.now(); }
+  if(!S.audit && performance.now()-S.auditFailAt>4200){ S.audit=true; }
+
+  /* ---- 记忆写入 / 召回事件 ---- */
+  S.lastWrite = (S.lastWrite+0.1)%60;
+  if(Math.random()<0.006){ S.recallAt=performance.now(); const s=memSlots[(Math.random()*40)|0]; s.flash=1; }
+  if(Math.random()<0.0022){ S.deathAt=performance.now(); }
+  if(Math.random()<0.0018){ S.birthAt=performance.now(); S.thinking=true; S.thoughtAt=performance.now(); }
+  if(Math.random()<0.002){ S.doubtSolvedAt=performance.now(); }
+
+  /* ---- 族谱动态：新星出生 / 死亡变暗 ---- */
+  if(Math.random()<0.02){
+    const dead = lineage.find(s=>!s.alive);
+    if(dead){ dead.alive=true; dead.elite=false; dead.balance=40+Math.random()*300; dead.gen=1; }
+  }
+  if(Math.random()<0.01){
+    const a = lineage.filter(s=>s.alive && !s.elite);
+    if(a.length){ const v=a[(Math.random()*a.length)|0]; v.alive=false; v.balance=2+Math.random()*18; }
+  }
+
+  /* ---- 推动历史缓冲（火花线）---- */
+  pushHist('sampling', S.temp, 60);
+  pushHist('perceive', 0.8 - S.resolutionNoise*0.6, 60);
+  pushHist('emotion', (S.valence+1)/2, 60);
+  pushHist('curiosity', clamp(0.73 - S.err*0.5, 0, 1), 60);
+  pushHist('arbitration', S.bias*0.5+0.5, 60);
+  pushHist('memory', S.salienceSum/1600, 60);
+  pushHist('rewrite', S.rewrite.K/S.rewrite.Kmax, 60);
+  pushHist('sigma', 1-Math.abs(S.sigma-S.sigmaTrue)*3, 60);
+  const ctl = ['emotion','no_emotion','random_wiring','permutation','additive'];
+  ctl.forEach((k,i)=>{ ctlHist[i].push(S.controls[k]); if(ctlHist[i].length>40) ctlHist[i].shift(); });
+  S.salienceSum = 812.4 + 40*Math.sin(t/90) + (Math.random()-0.5)*4;
+}
+
+/* ============================================================
+   表情系统：对象决定响应家族，情绪决定家族内形式。
+   f(对象类, sign(valence), arousal) —— 9 态 + 3 修饰器。
+   ============================================================ */
+function blankExpr(){ return {code:'baseline', eye:1, pupil:1, browL:0, browR:0, mouth:0, gazeX:0, head:0, lean:0, breath:1, ahogeUp:0, irisSpeed:1, desat:0, chin:0}; }
+function targetExpr(){
+  const e = blankExpr();
+  const sign = S.valence > 0.02 ? 1 : S.valence < -0.02 ? -1 : 0;
+  const hi = S.arousal > 0.5;
+  const fam = S.family;
+  if(sign===0 && S.arousal<0.5){ e.code='baseline'; }
+  else if(fam==='resource' && sign===1 && !hi){ e.code='satiety'; e.eye=0.85; e.mouth=1; }
+  else if(fam==='resource' && sign===1 && hi){ e.code='approach'; e.pupil=1.08; e.lean=3; e.ahogeUp=1; e.mouth=0.5; }
+  else if(fam==='resource' && sign===-1 && !hi){ e.code='aversion'; e.browL=-3; e.browR=-3; e.gazeX=-2.5; e.mouth=-0.5; }
+  else if(fam==='resource' && sign===-1 && hi){ e.code='fear'; e.pupil=0.6; e.lean=-2; e.mouth=-1; e.chin=1; }
+  else if(fam==='threat' && sign===-1 && !hi){ e.code='wariness'; e.head=6; e.gazeX=-3; }
+  else if(fam==='threat' && sign===-1 && hi){ e.code='alarm'; e.eye=1.12; e.pupil=0.45; e.breath=0.4; }
+  else if(fam==='threat' && sign===1 && !hi){ e.code='probe'; e.browR=4; e.head=-3; }
+  else { e.code='fascination'; e.pupil=1.05; e.irisSpeed=2; e.head=8; e.lean=2; }
+  /* 修饰器叠加 */
+  if(S.energy<=0.01){ e.eye*=0.8; e.desat=0.15; e.ahogeUp=0; e.lean=Math.min(e.lean,0); }
+  if(S.D>0.5){ e.browL+=2; e.browR+=2; e.ahogeUp=0; }
+  if(S.P[4].integrate>0.25){ e.eye*=0.6; e.breath*=0.8; }
+  return e;
+}
+let exprNow = blankExpr(), exprPrev = blankExpr(), exprCode = 'baseline';
+function updateExpression(dt){
+  const tgt = targetExpr();
+  const returning = (tgt.code==='baseline' && exprNow.code!=='baseline');
+  const tau = returning ? 1.2 : (tgt.code==='alarm' ? 0.08 : 0.24);
+  const k = 1 - Math.exp(-dt/tau);
+  const keys = ['eye','pupil','browL','browR','mouth','gazeX','head','lean','breath','ahogeUp','irisSpeed','desat','chin'];
+  for(const key of keys){ exprNow[key] = lerp(exprNow[key], tgt[key], k); }
+  exprNow.code = tgt.code; exprCode = tgt.code;
+}
+/* ============================================================
+   画布设置与三环 / 生命舱 / 岩芯柱 / 星图绘制
+   ============================================================ */
+function setupCanvas(cv, w, h){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  cv.width = w*dpr; cv.height = h*dpr;
+  cv.style.width = w+'px'; cv.style.height = h+'px';
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return ctx;
+}
+const ringsCv=$('#ringsCv'), windowCv=$('#windowCv'), coreCv=$('#coreCv'), starCv=$('#starCv'), starBigCv=$('#starBigCv');
+const rctx = setupCanvas(ringsCv,1040,1040);
+const wctx = setupCanvas(windowCv,480,520);
+const cctx = setupCanvas(coreCv,56,420);
+const sctx = setupCanvas(starCv,340,340);
+const bctx = setupCanvas(starBigCv,520,520);
+
+/* ---------- 内环节点 / 边几何 ---------- */
+const RC = {x:520,y:520};
+function nodePos(i){ const a=-Math.PI/2 + i*TAU/6; return {x:RC.x+Math.cos(a)*320, y:RC.y+Math.sin(a)*320}; }
+const edgeGeom = EDGES.map((e,i)=>{
+  const p0=nodePos(e.from), p1=nodePos(e.to);
+  const mx=(p0.x+p1.x)/2, my=(p0.y+p1.y)/2;
+  const dx=p1.x-p0.x, dy=p1.y-p0.y, len=Math.hypot(dx,dy)||1;
+  const nx=-dy/len, ny=dx/len;
+  const b = (i===4? -0.5 : i===6? 0.55 : (i%2? -0.3 : 0.3));
+  return {p0,p1,cp:{x:mx+nx*b*len*0.62, y:my+ny*b*len*0.62}};
+});
+function edgePoint(i,t){ const g=edgeGeom[i]; const a=lerp(g.p0.x,g.cp.x,t),b=lerp(g.p0.y,g.cp.y,t); const c=lerp(g.cp.x,g.p1.x,t),d=lerp(g.cp.y,g.p1.y,t); return {x:lerp(a,c,t), y:lerp(b,d,t)}; }
+const edgeParts = EDGES.map(()=>[Math.random(), Math.random()*0.5+0.5]);
+function edgeStrength(i){
+  const on = edges[i];
+  if(!on) return 0;
+  switch(i){
+    case 0: return clamp(1 - S.resolutionNoise*1.4, 0.08, 1);
+    case 1: return S.horizon/3;
+    case 2: return clamp(S.explore/0.05, 0.2, 1.4);
+    case 3: return S.arousal;
+    case 4: return clamp((S.temp-0.05)/0.57, 0.05, 1);
+    case 5: return 1;
+    default: return clamp(Math.abs(S.valence), 0.05, 1);
+  }
+}
+
+/* ---------- 中环 P0-P6 弧段角度 ---------- */
+const P_ANGLES = (()=>{ const arr=[]; let a=-Math.PI/2; for(let i=0;i<7;i++){ arr.push({start:a, span:TAU*(47.4/360), gap:TAU*(4/360)}); a += TAU*(51.4/360); } return arr; })();
+const P_LABEL = ['P0 库学习','P1 预测耦合','P2 压缩','P3 专项化','P4 巩固','P5 自我改写','P6 记忆'];
+
+/* ---------- 舱内背景预计算（海床刻痕 / 浮游微粒） ---------- */
+const seabedScratches = []; for(let i=0;i<40;i++){ seabedScratches.push({x:20+Math.random()*440, y:320+Math.random()*180, w:14+Math.random()*46, a:0.04+Math.random()*0.06}); }
+const floaters = []; for(let i=0;i<60;i++){ floaters.push({x:Math.random()*460+10, y:300+Math.random()*210, r:0.5+Math.random()*1.4, v:4+Math.random()*10, ph:Math.random()*TAU, a:0.06+Math.random()*0.18}); }
+const emoTrail = [];
+
+/* ============================================================
+   内环+中环+外环 三环（canvas）
+   ============================================================ */
+function drawRings(ctx, now, dt){
+  const cx=RC.x, cy=RC.y;
+  ctx.clearRect(0,0,1040,1040);
+  const rot = REDUCED ? 0 : (now/90000)*TAU; // 外环 90s 极慢自转（reduced-motion 时停）
+
+  /* ---- 外环：E 焦耳极淡环 + κ 桥 ---- */
+  ctx.save();
+  ctx.strokeStyle = hexA(PAL.ice, 0.07); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(cx,cy,512,0,TAU); ctx.stroke();
+  // κ 桥（菱形节点）连接 nat 与焦耳两本账
+  const ka = -Math.PI/2 + rot;
+  const kx = cx+Math.cos(ka)*496, ky=cy+Math.sin(ka)*496;
+  ctx.save(); ctx.translate(kx,ky); ctx.rotate(Math.PI/4);
+  ctx.fillStyle = hexA(PAL.amber,0.5); ctx.fillRect(-5,-5,10,10);
+  ctx.strokeStyle = hexA(PAL.amber,0.8); ctx.lineWidth=1; ctx.strokeRect(-5,-5,10,10);
+  ctx.restore();
+  ctx.fillStyle = hexA(PAL.amber,0.9); ctx.font='10px Consolas, monospace'; ctx.textAlign='center';
+  ctx.fillText('κ', kx, ky-9);
+
+  /* ---- 外环：自由能等值线 4 条（缓慢形变，F 突降时内收） ---- */
+  const fDrop = Dprev.F - D.F;
+  const contract = fDrop>0.0008 ? clamp((fDrop/0.001)*0.12, 0, 0.12) : 0;
+  for(let c=0;c<4;c++){
+    const r0 = 478 - c*5 - contract*26;
+    ctx.beginPath();
+    for(let a=0;a<=TAU+0.01;a+=0.05){
+      const rr = r0 + Math.sin(a*3 + now*0.00012 + c*1.7)*2.2 + Math.sin(a*7 - now*0.00009 + c)*1.1;
+      const x=cx+Math.cos(a+rot*0.3)*rr, y=cy+Math.sin(a+rot*0.3)*rr;
+      a===0? ctx.moveTo(x,y): ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle = hexA(PAL.ice, 0.12 - c*0.015); ctx.lineWidth=1; ctx.stroke();
+  }
+
+  /* ---- 外环：F 拆成 accuracy（青）+ complexity（琥珀）两根辐条 ---- */
+  const spokeScale = 1600;
+  const accLen = D.accuracy*spokeScale, compLen = D.complexity*spokeScale;
+  const accA = Math.PI + rot, compA = rot; // 一左一右
+  function spoke(ang, len, color){
+    const bx=cx+Math.cos(ang)*480, by=cy+Math.sin(ang)*480;
+    const ex=cx+Math.cos(ang)*(480+len), ey=cy+Math.sin(ang)*(480+len);
+    ctx.strokeStyle=color; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(ex,ey); ctx.stroke();
+    ctx.fillStyle=color; ctx.font='9px Consolas, monospace'; ctx.textAlign='center';
+    ctx.fillText('accuracy', cx+Math.cos(ang)*(490+len*0.5), cy+Math.sin(ang)*(490+len*0.5)-4);
+  }
+  spoke(accA, accLen, hexA(PAL.green,0.85));
+  spoke(compA, compLen, hexA(PAL.amber,0.85));
+  // 外环三刻度：F / accuracy / complexity
+  ctx.fillStyle = hexA(PAL.sub,0.8); ctx.font='10px Consolas, monospace';
+  ctx.textAlign='center';
+  const fAng=-Math.PI/2+rot+0.4;
+  ctx.fillText('F '+D.F.toFixed(4), cx+Math.cos(fAng)*500, cy+Math.sin(fAng)*500+3);
+  ctx.fillText('acc', cx+Math.cos(accA)*500, cy+Math.sin(accA)*500+3);
+  ctx.fillText('cpx', cx+Math.cos(compA)*500, cy+Math.sin(compA)*500+3);
+
+  /* ---- 中环 P0-P6 七段弧 ---- */
+  P_ANGLES.forEach((seg, i)=>{
+    const p = S.P[i];
+    const start=seg.start, end=seg.start+seg.span;
+    const healthy = i===6 ? 0 : clamp(p.health,0,1);
+    // 弧色 = 健康度：青绿 → 蓝 → 琥珀 → 珊瑚
+    const col = i===6 ? hexA('#7E9BB5',0.12) : healthColor(healthy);
+    const r = 400;
+    ctx.lineWidth = i===2 ? clamp(9 - S.P[2].comp,2,8) : 4; // P2 弧厚随压缩比变窄
+    ctx.beginPath(); ctx.arc(cx,cy,r,start,end); ctx.strokeStyle=col; ctx.stroke();
+    if(PFLASH[i]>0){ ctx.beginPath(); ctx.arc(cx,cy,r,start,end); ctx.strokeStyle=hexA(PAL.ice, clamp(PFLASH[i],0,1)*0.8); ctx.lineWidth=4; ctx.stroke(); }
+    // P0：弧外搜索游走粒子 → 向内塌缩
+    if(i===0){
+      for(let k=0;k<4;k++){
+        const ph = now*0.0006 + k*1.9 + Math.sin(now*0.002+k)*0.7;
+        const rr = 406 + Math.sin(ph*3)*3;
+        const aa = start + ((ph%1)+1)%1*seg.span;
+        ctx.fillStyle = hexA(PAL.ice,0.55); ctx.beginPath(); ctx.arc(cx+Math.cos(aa)*rr, cy+Math.sin(aa)*rr,1.6,0,TAU); ctx.fill();
+      }
+    }
+    // P1：两条并行粒子流，距离 = 预测误差
+    if(i===1){
+      const gap = S.P[1].gap*46;
+      for(let k=0;k<3;k++){
+        const tt = ((now*0.0009 + k*0.33)%1);
+        const aa = start + tt*seg.span;
+        const r1 = r-gap, r2 = r+gap;
+        ctx.fillStyle = hexA(PAL.ice,0.5); ctx.beginPath(); ctx.arc(cx+Math.cos(aa)*r1, cy+Math.sin(aa)*r1,1.5,0,TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx+Math.cos(aa)*r2, cy+Math.sin(aa)*r2,1.5,0,TAU); ctx.fill();
+      }
+    }
+    // P2：粒子被收束成细束
+    if(i===2){
+      for(let k=0;k<5;k++){
+        const tt=((now*0.0007+k*0.2)%1);
+        const aa=start+tt*seg.span;
+        const spread = (1-tt)*3;
+        ctx.fillStyle = hexA(PAL.ice,0.6); ctx.beginPath(); ctx.arc(cx+Math.cos(aa)*(r+spread), cy+Math.sin(aa)*(r+spread),1.3,0,TAU); ctx.fill();
+      }
+    }
+    // P3：弧被细分成专家子段，亮度不均
+    if(i===3){
+      const ex = S.P[3].experts;
+      for(let k=0;k<ex;k++){
+        const s0 = start + (k/ex)*seg.span, s1 = start + ((k+1)/ex)*seg.span;
+        ctx.beginPath(); ctx.arc(cx,cy,r,s0+0.02,s1-0.02);
+        ctx.strokeStyle = hexA(PAL.ice, 0.25 + (k%3)*0.16); ctx.lineWidth=2.5; ctx.stroke();
+      }
+    }
+    // P4：周期性脉冲波从一端扫到另一端
+    if(i===4){
+      const aa = start + S.P[4].pulse*seg.span;
+      ctx.fillStyle = hexA(PAL.bio, 0.9);
+      ctx.beginPath(); ctx.arc(cx+Math.cos(aa)*r, cy+Math.sin(aa)*r, 3, 0, TAU); ctx.fill();
+      ctx.strokeStyle = hexA(PAL.bio,0.25); ctx.lineWidth=1;
+      ctx.beginPath(); ctx.arc(cx,cy,r,start,aa); ctx.stroke();
+    }
+    // P5：离散整体位移 + 两个诱饵点 semantic / gradient
+    if(i===5){
+      const off = S.P[5].shift*0.08;
+      const baitA = start + seg.span*0.5;
+      const sem = {a:baitA-0.18, hot:S.P[5].baitSem}, grd={a:baitA+0.18, hot:S.P[5].baitGrad};
+      [sem,grd].forEach(b=>{
+        ctx.fillStyle = b.hot>0.4 ? hexA(PAL.coral,0.95) : hexA(PAL.ice,0.7);
+        ctx.beginPath(); ctx.arc(cx+Math.cos(b.a)*(r), cy+Math.sin(b.a)*(r), b.hot>0.4?3.2:2, 0, TAU); ctx.fill();
+      });
+      ctx.fillStyle = hexA(PAL.sub,0.7); ctx.font='8px Consolas, monospace'; ctx.textAlign='center';
+      ctx.fillText('semantic', cx+Math.cos(baitA-0.18)*384, cy+Math.sin(baitA-0.18)*384-6);
+      ctx.fillText('gradient', cx+Math.cos(baitA+0.18)*384, cy+Math.sin(baitA+0.18)*384+12);
+    }
+    // P6：封存 —— 灰 + 琥珀封条 + SEALED
+    if(i===6){
+      const mid = start + seg.span/2;
+      ctx.save();
+      ctx.translate(cx,cy); ctx.rotate(mid);
+      ctx.strokeStyle = hexA(PAL.amber,0.5); ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.moveTo(r-10,0); ctx.lineTo(r+10,0); ctx.stroke();
+      ctx.fillStyle = hexA(PAL.amber,0.75); ctx.font='7px Consolas, monospace'; ctx.textAlign='center';
+      ctx.fillText('SEALED', r, -3);
+      ctx.restore();
+    }
+    // 段标签
+    const midA = start + seg.span/2;
+    ctx.fillStyle = i===6 ? hexA(PAL.sub,0.5) : hexA(PAL.sub,0.75);
+    ctx.font='10px "Noto Sans SC", sans-serif'; ctx.textAlign='center';
+    ctx.fillText(P_LABEL[i], cx+Math.cos(midA)*(r+16), cy+Math.sin(midA)*(r+16)+3);
+  });
+
+  /* ---- 内环：六件套闭环 + 7 条可切断边 ---- */
+  const gapAngles = edges.map((on,i)=> on? null : null).map((_,i)=> !edges[i] ? angOfEdgeMid(i) : null).filter(a=>a!==null);
+  strokeRingWithGaps(ctx, cx, cy, 320, gapAngles, 0.006);
+  // 节点
+  NODES.forEach((n,i)=>{
+    const p=nodePos(i);
+    const active = (i===0 && S.arousal>0.6) || (i===4 && S.P[4].integrate>0.2);
+    ctx.fillStyle = hexA(PAL.ice,0.9);
+    ctx.beginPath(); ctx.arc(p.x,p.y, active?15:14,0,TAU); ctx.strokeStyle=hexA(PAL.ice,0.6); ctx.lineWidth=1; ctx.stroke();
+    const pulse = active ? 1+Math.sin(now*0.008)*0.25 : 1;
+    ctx.fillStyle = hexA(PAL.ice, 0.95); ctx.beginPath(); ctx.arc(p.x,p.y,6*pulse,0,TAU); ctx.fill();
+    ctx.fillStyle = hexA(PAL.text,0.9); ctx.font='12px "Noto Sans SC", sans-serif'; ctx.textAlign='center';
+    const la = -Math.PI/2 + i*TAU/6;
+    ctx.fillText(n, cx+Math.cos(la)*292, cy+Math.sin(la)*292+4);
+  });
+  // 边
+  EDGES.forEach((e,i)=>{
+    const on = edges[i];
+    const speed = edgeStrength(i);
+    // 弧线
+    ctx.beginPath();
+    ctx.moveTo(edgeGeom[i].p0.x, edgeGeom[i].p0.y);
+    ctx.quadraticCurveTo(edgeGeom[i].cp.x, edgeGeom[i].cp.y, edgeGeom[i].p1.x, edgeGeom[i].p1.y);
+    if(on){ ctx.strokeStyle = hexA(PAL.ice,0.35); ctx.setLineDash([]); }
+    else { ctx.strokeStyle = hexA('#7E9BB5',0.20); ctx.setLineDash([3,5]); }
+    ctx.lineWidth=1; ctx.stroke(); ctx.setLineDash([]);
+    // 粒子（沿方向流动，流速=调制强度）
+    edgeParts[i].forEach((t,idx)=>{
+      const tt = (t + (idx===0?0.33:0)) % 1;
+      const p = edgePoint(i, tt);
+      if(on) ctx.fillStyle = hexA(PAL.ice,0.8); else ctx.fillStyle = hexA('#7E9BB5',0.3);
+      ctx.beginPath(); ctx.arc(p.x,p.y,1.6,0,TAU); ctx.fill();
+    });
+    if(on){ edgeParts[i][0]+=speed*dt*0.18; edgeParts[i][1]+=speed*dt*0.13; edgeParts[i][0]%=1; edgeParts[i][1]%=1; }
+    // 中点开关
+    const mp = edgePoint(i,0.5);
+    if(on){ ctx.fillStyle=hexA(PAL.ice,0.9); ctx.beginPath(); ctx.arc(mp.x,mp.y,4,0,TAU); ctx.fill(); }
+    else { ctx.strokeStyle=hexA('#7E9BB5',0.8); ctx.lineWidth=1; ctx.beginPath(); ctx.arc(mp.x,mp.y,4,0,TAU); ctx.stroke(); }
+    // 切断 3 秒后浮现 Δerr
+    if(!on && now - S.edgeCutAt[i] > 3000){
+      const g = edgeGeom[i]; const nx = mp.x-g.cp.x, ny=mp.y-g.cp.y; const nl=Math.hypot(nx,ny)||1;
+      const tx = mp.x + nx/nl*14, ty = mp.y + ny/nl*14;
+      ctx.fillStyle = hexA(PAL.ice,0.75); ctx.font='9px Consolas, monospace'; ctx.textAlign='center';
+      ctx.fillText('Δerr +'+e.derr.toFixed(3), tx, ty+3);
+    }
+  });
+  ctx.restore();
+}
+function angOfEdgeMid(i){ const p=edgePoint(i,0.5); return Math.atan2(p.y-RC.y, p.x-RC.x); }
+function healthColor(h){ if(h>0.8) return hexA('#7FE0B0',0.75); if(h>0.55) return hexA(PAL.bio,0.7); if(h>0.3) return hexA(PAL.amber,0.7); return hexA(PAL.coral,0.7); }
+function strokeRingWithGaps(ctx, cx, cy, r, gaps, gapHalf){
+  const sorted = [...gaps].sort((a,b)=>a-b);
+  let cur = 0;
+  if(sorted.length===0){ ctx.beginPath(); ctx.arc(cx,cy,r,0,TAU); ctx.strokeStyle=hexA(PAL.ice,0.35); ctx.lineWidth=1; ctx.stroke(); return; }
+  for(const g of sorted){
+    ctx.beginPath(); ctx.arc(cx,cy,r,cur,g-gapHalf); ctx.strokeStyle=hexA(PAL.ice,0.35); ctx.lineWidth=1; ctx.stroke();
+    cur = g+gapHalf;
+  }
+  ctx.beginPath(); ctx.arc(cx,cy,r,cur,TAU); ctx.strokeStyle=hexA(PAL.ice,0.35); ctx.lineWidth=1; ctx.stroke();
+}
+
+/* ============================================================
+   生命舱（A）：深空 / 海床 / 水面线 / 角色 / HUD
+   ============================================================ */
+let _blink={next:0,at:0};
+function blinkVal(now){ if(_blink.next===0) _blink.next=now+6500+Math.random()*2500; if(now>_blink.next){ _blink.at=now; _blink.next=now+6500+Math.random()*2500; } const dt=now-_blink.at; if(dt>=0 && dt<80) return clamp(dt/80,0,1); return 1; }
+let statusWord={text:'观察中', at:0, next:60000+Math.random()*20000};
+function drawWindow(ctx, now, dt){
+  const t=now/1000;
+  ctx.clearRect(0,0,480,520);
+  ctx.save();
+  roundRectPath(ctx,0.5,0.5,479,519,28); ctx.clip();
+  const breath = 1 + 0.015*Math.sin(t*TAU/4);
+  const blink = blinkVal(now);
+  const desat = exprNow.desat;
+
+  /* ---- 背景：上半深空 / 下半海床，中间水面线 ---- */
+  const g1 = ctx.createLinearGradient(0,0,0,300); g1.addColorStop(0,'#0A1526'); g1.addColorStop(1,'#061020');
+  ctx.fillStyle=g1; ctx.fillRect(0,0,480,300);
+  ctx.fillStyle='#08131F'; ctx.fillRect(0,300,480,220);
+  // 舱内星云（极淡，60s 转 12°）
+  const nebA = REDUCED?0: (now/60000)*(12*Math.PI/180);
+  const nebAlpha = S.thinking ? 0.16 : 0.06;
+  for(let i=0;i<5;i++){
+    const a = nebA + i*1.4;
+    const rr = 100 + (i%3)*55;
+    const px = 240+Math.cos(a)*70, py=150+Math.sin(a)*55;
+    const ng = ctx.createRadialGradient(px,py,0,px,py,rr);
+    ng.addColorStop(0, hexA(PAL.bio,nebAlpha)); ng.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=ng; ctx.beginPath(); ctx.arc(px,py,rr,0,TAU); ctx.fill();
+  }
+  // 水面线：2px，随呼吸上下 1px
+  const wl = 300 + Math.sin(t*TAU/4)*1;
+  const wg = ctx.createLinearGradient(0,wl-8,0,wl+8);
+  wg.addColorStop(0,'rgba(255,255,255,0)'); wg.addColorStop(0.45,'rgba(255,255,255,0.03)');
+  wg.addColorStop(0.5,hexA(PAL.ice,0.18)); wg.addColorStop(0.55,'rgba(255,255,255,0.03)'); wg.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=wg; ctx.fillRect(0,wl-8,480,16);
+  ctx.strokeStyle=hexA(PAL.ice,0.18); ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(0,wl); ctx.lineTo(480,wl); ctx.stroke();
+  // 海床刻痕 + 浮游微粒
+  seabedScratches.forEach(s=>{ ctx.strokeStyle=hexA(PAL.ice,s.a); ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(s.x+s.w,s.y); ctx.stroke(); });
+  floaters.forEach(f=>{
+    f.y -= f.v*dt; f.ph += dt*1.5;
+    if(f.y<302){ f.y=505; f.x=Math.random()*460+10; }
+    const fx = f.x + Math.sin(f.ph)*2;
+    ctx.fillStyle = hexA(PAL.ice, f.a*(0.7+0.3*Math.sin(f.ph)));
+    ctx.beginPath(); ctx.arc(fx,f.y,f.r,0,TAU); ctx.fill();
+  });
+
+  /* ---- 角色 ---- */
+  drawCharacter(ctx, t, breath, blink, desat);
+
+  /* ---- 四角取景标记 ---- */
+  ctx.strokeStyle=hexA(PAL.ice,0.25); ctx.lineWidth=1.5;
+  [[18,18,1,1],[480-18,18,-1,1],[18,520-18,1,-1],[480-18,520-18,-1,-1]].forEach(([x,y,sx,sy])=>{
+    ctx.beginPath(); ctx.moveTo(x+20*sx,y); ctx.lineTo(x,y); ctx.lineTo(x,y+20*sy); ctx.stroke();
+  });
+
+  /* ---- HUD 三处 ---- */
+  // F 值（下降时短暂变青）
+  const fCol = (Dprev.F-D.F)>0.0004 ? PAL.green : PAL.ice;
+  ctx.fillStyle=hexA(fCol,0.9); ctx.font='13px Consolas, monospace'; ctx.textAlign='left';
+  ctx.fillText('F '+D.F.toFixed(4), 18, 32);
+  // 情绪罗盘（24×24，5s 尾迹）
+  const cxx=480-18-12, cyy=18+12;
+  ctx.strokeStyle=hexA(PAL.ice,0.4); ctx.lineWidth=1; ctx.beginPath(); ctx.arc(cxx,cyy,11,0,TAU); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cxx-11,cyy); ctx.lineTo(cxx+11,cyy); ctx.moveTo(cxx,cyy-11); ctx.lineTo(cxx,cyy+11); ctx.strokeStyle=hexA(PAL.ice,0.15); ctx.stroke();
+  emoTrail.forEach((p,i)=>{ const px=cxx+p.v*11, py=cyy-p.a*11; ctx.fillStyle=hexA(PAL.ice,0.08*i/emoTrail.length); ctx.beginPath(); ctx.arc(px,py,1.6,0,TAU); ctx.fill(); });
+  ctx.fillStyle=hexA(PAL.bio,0.95); ctx.beginPath(); ctx.arc(cxx+D.valence*11, cyy-D.arousal*11, 2.4,0,TAU); ctx.fill();
+  // 名字 + 状态词
+  if(now>statusWord.next){
+    statusWord.at=now; statusWord.next=now+(20000+Math.random()*40000);
+    const words=['观察中','整合中','疑惑','降级中','饥饿'];
+    const pick = S.energy<=0.05?'饥饿' : S.D>0.75?'疑惑' : S.thinking?'整合中' : (fCol===PAL.green?'降级中':'观察中');
+    statusWord.text=pick;
+  }
+  const fade = clamp(1-Math.abs((now-statusWord.at)-400)/400, 0, 1);
+  ctx.fillStyle=hexA(PAL.text,0.75*fade); ctx.font='12px "Noto Sans SC", sans-serif'; ctx.textAlign='center';
+  ctx.fillText('「她」 · '+statusWord.text, 240, 500);
+  ctx.restore();
+  // 双层描边：外 1px 冰青 40% / 内 1px 白 8%，间隔 6px
+  roundRectPath(ctx,0.5,0.5,479,519,28); ctx.strokeStyle=hexA(PAL.ice,0.40); ctx.lineWidth=1; ctx.stroke();
+  roundRectPath(ctx,6.5,6.5,467,507,22); ctx.strokeStyle=hexA('#FFFFFF',0.08); ctx.lineWidth=1; ctx.stroke();
+}
+
+/* ============================================================
+   角色（§4.1 十四锚点）
+   ============================================================ */
+function drawCharacter(ctx, t, breath, blink, desat){
+  const C=(hex)=> mixc(hex,'#8a949e',desat); // 饥饿去饱和
+  const anim = S.energy<=0.01 ? 0.6 : 1;    // 动作速度 ×0.6
+  const cx=240, gy=486;
+  const ahoge = Math.sin(t*TAU/3.1)*6*anim + (exprNow.ahogeUp?5:0) - (S.energy<=0.01?7:0) - (S.D>0.5?3:0);
+  const headTilt = exprNow.head*Math.PI/180*0.5;
+
+  ctx.save();
+  ctx.translate(cx+exprNow.lean, gy);
+  ctx.rotate(headTilt*0.4);
+
+  /* ---- 光环（科幻外挂件，60s 自转）---- */
+  const haloSpeed = REDUCED?0: (nowSpin()*(S.D>0.5?0.7:1));
+  ctx.strokeStyle = hexA(PAL.ice, 0.35 + (S.P[4].integrate>0.25?0.25:0));
+  ctx.lineWidth=1;
+  ctx.beginPath(); ctx.ellipse(0,-272, 44, 44, 0, haloSpeed, haloSpeed+TAU*0.82);
+  ctx.stroke();
+
+  /* ---- 左后鲸尾（裙后伸出，3 节骨链摆动 8s，末端延迟 120ms）---- */
+  const tailA = Math.sin(t*TAU/8)*0.14*anim;
+  const tseg = [{a:tailA},{a:tailA+0.1},{a:tailA+0.19}];
+  ctx.save(); ctx.translate(-30,-92); ctx.rotate(tseg[0].a);
+  ctx.fillStyle=C('#1E5FA8'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+  ctx.beginPath();
+  ctx.moveTo(0,0); ctx.quadraticCurveTo(-28,10,-42,26); ctx.quadraticCurveTo(-48,30,-50,22);
+  ctx.quadraticCurveTo(-30,6,-8,-4); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle=hexA('#6FA8C8',0.7);
+  for(let s=0;s<3;s++){ ctx.beginPath(); ctx.moveTo(-8+s*-1,-4+s*8); ctx.lineTo(-40+s*-2,12+s*7); ctx.stroke(); }
+  ctx.restore();
+
+  /* ---- 两层裙（先下后上）---- */
+  ctx.fillStyle=C('#EDE6D8'); ctx.strokeStyle='#27364a'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(-46,-58); ctx.lineTo(-62,-30); ctx.lineTo(0,-18); ctx.lineTo(62,-30); ctx.lineTo(46,-58); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  for(let i=-4;i<=4;i++){ ctx.strokeStyle=hexA('#cbbfa8',0.5); ctx.beginPath(); ctx.moveTo(i*13-7,-58); ctx.lineTo(i*15-9,-26); ctx.stroke(); }
+  // 上层深蓝竖褶
+  ctx.fillStyle=C('#2A4C7D'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(-40,-66); ctx.lineTo(40,-66); ctx.lineTo(48,-42); ctx.lineTo(-48,-42); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  for(let i=-3;i<=3;i++){ ctx.strokeStyle=hexA('#3E6FA0',0.6); ctx.beginPath(); ctx.moveTo(i*12,-66); ctx.lineTo(i*14,-42); ctx.stroke(); }
+
+  /* ---- 围裙（圆角 + 蕾丝 + 蓝鲸）---- */
+  ctx.fillStyle=C('#F4F0E6'); ctx.strokeStyle='#27364a'; ctx.lineWidth=1;
+  ctx.beginPath();
+  ctx.moveTo(-28,-70); ctx.lineTo(28,-70); ctx.quadraticCurveTo(38,-68,36,-54); ctx.lineTo(30,-30); ctx.lineTo(-30,-30); ctx.lineTo(-36,-54); ctx.quadraticCurveTo(-38,-68,-28,-70);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle=hexA('#cbbfa8',0.6);
+  ctx.beginPath(); ctx.moveTo(-30,-30); ctx.quadraticCurveTo(0,-24,30,-30); ctx.stroke();
+  // 蓝鲸（喷水侧身）
+  ctx.save(); ctx.translate(0,-52);
+  ctx.fillStyle=C('#1E5FA8'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.ellipse(0,0,13,7,0,0,TAU); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(13,0); ctx.lineTo(20,2); ctx.lineTo(13,5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle=hexA('#6FA8C8',0.8); ctx.beginPath(); ctx.moveTo(-4,-7); ctx.quadraticCurveTo(-7,-16,-2,-18); ctx.stroke();
+  ctx.restore();
+
+  /* ---- 呼吸：上身与头以肩线为轴做 1.0↔1.015 缩放（4s） ---- */
+  ctx.save(); ctx.translate(0,-72); ctx.scale(1, breath); ctx.translate(0,72);
+  /* ---- 上身：胸衣 + 袖 + 领 ---- */
+  ctx.fillStyle=C('#223E66'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+  ctx.beginPath();
+  ctx.moveTo(-30,-70); ctx.quadraticCurveTo(-40,-82,-26,-96); ctx.lineTo(26,-96); ctx.quadraticCurveTo(40,-82,30,-70); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 3 颗同色小圆扣
+  ctx.fillStyle=C('#2A4C7D');
+  for(let i=0;i<3;i++){ ctx.beginPath(); ctx.arc(0,-78+i*10,2.2,0,TAU); ctx.fill(); }
+  // 白色小立领 + 金属扣
+  ctx.fillStyle=C('#F4F0E6'); ctx.strokeStyle='#27364a'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(-16,-96); ctx.lineTo(16,-96); ctx.lineTo(13,-104); ctx.lineTo(-13,-104); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=hexA(PAL.amber,0.9); ctx.beginPath(); ctx.arc(0,-104,2.5,0,TAU); ctx.fill();
+  // 泡泡短袖（左/右）
+  [[-34,-92],[34,-92]].forEach(([sx,sy])=>{
+    ctx.fillStyle=C('#F4F0E6'); ctx.strokeStyle='#27364a'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.ellipse(sx, sy+3, 15, 12, sx<0?-0.4:0.4, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle=hexA('#cbbfa8',0.6); ctx.beginPath(); ctx.arc(sx, sy+3, 6, 0, TAU); ctx.stroke();
+  });
+  // 手臂（简化为袖下两条短线）
+  ctx.strokeStyle=C('#F4F0E6'); ctx.lineWidth=6; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(-34,-82); ctx.lineTo(-36,-64); ctx.moveTo(34,-82); ctx.lineTo(36,-64); ctx.stroke();
+
+  /* ---- 腿 / 黑皮鞋 ---- */
+  ctx.strokeStyle=C('#101821'); ctx.lineWidth=9; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(-12,-30); ctx.lineTo(-12,-10); ctx.moveTo(12,-30); ctx.lineTo(12,-10); ctx.stroke();
+  ctx.fillStyle=C('#0d1117'); ctx.strokeStyle='#000'; ctx.lineWidth=1;
+  [[-12,-8],[12,-8]].forEach(([sx,sy])=>{
+    ctx.beginPath(); ctx.ellipse(sx, sy, 11, 7, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle=hexA(PAL.ice,0.18); ctx.beginPath(); ctx.ellipse(sx+3,sy-1,4,2,0,0,TAU); ctx.fill(); ctx.fillStyle=C('#0d1117');
+  });
+
+  /* ---- 头 ---- */
+  const hy = -104-52;   // 头中心
+  // 深蓝长卷发（两大束垂到腰下）
+  ctx.fillStyle=C('#2A4C7D'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+  ctx.beginPath();
+  ctx.moveTo(-30,-88); ctx.quadraticCurveTo(-56,-84,-52,-30); ctx.quadraticCurveTo(-50,-2,-38,-18); ctx.lineTo(-44,-90); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(30,-88); ctx.quadraticCurveTo(56,-84,52,-30); ctx.quadraticCurveTo(50,-2,38,-18); ctx.lineTo(44,-90); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 发梢偏青
+  ctx.strokeStyle=hexA('#6FA8C8',0.55); ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(-50,-26); ctx.lineTo(-40,-14); ctx.moveTo(50,-26); ctx.lineTo(40,-14); ctx.stroke();
+  // 脸
+  ctx.fillStyle=C('#F7E9DA'); ctx.strokeStyle='#27364a'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(0,hy,52,0,TAU); ctx.fill(); ctx.stroke();
+  // 刘海 / 头顶发
+  ctx.fillStyle=C('#2A4C7D'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(0,hy-8,53,Math.PI,TAU); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-44,hy-14); ctx.quadraticCurveTo(-20,hy+12,-6,hy-2); ctx.lineTo(6,hy-2); ctx.quadraticCurveTo(20,hy+12,44,hy-14); ctx.stroke();
+  // 蕾丝头饰带（8-10 齿）
+  ctx.fillStyle=C('#EDE6D8'); ctx.strokeStyle='#b7aa91'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(-42,hy-20);
+  for(let i=0;i<9;i++){ const x0=-40+i*10; ctx.quadraticCurveTo(x0+3,hy-30,x0+6,hy-20); ctx.quadraticCurveTo(x0+9,hy-30,x0+10,hy-20); }
+  ctx.lineTo(42,hy-20); ctx.lineTo(42,hy-15); ctx.lineTo(-42,hy-15); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 耳侧蝴蝶结
+  [[-46,hy-2],[46,hy-2]].forEach(([bx,by])=>{
+    ctx.fillStyle=C('#1E5FA8'); ctx.strokeStyle='#16283d'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx-(bx<0?-8:8),by-7); ctx.lineTo(bx-(bx<0?-4:4),by); ctx.lineTo(bx-(bx<0?-8:8),by+7); ctx.closePath(); ctx.fill(); ctx.stroke();
+  });
+
+  /* ---- 眼睛（大而圆，上下渐变 + 高光 + 反光弧 + 眨眼）---- */
+  const eyeOpen = blink * exprNow.eye;
+  const eyeW = 18, eyeH = 20*eyeOpen;
+  [[-20,hy-6],[20,hy-6]].forEach(([ex,ey])=>{
+    const eg = ctx.createLinearGradient(0,ey-eyeH,0,ey+eyeH);
+    eg.addColorStop(0,'#5B9BD5'); eg.addColorStop(1,'#BFE3F2');
+    ctx.save(); ctx.beginPath(); ctx.ellipse(ex,ey,eyeW,eyeH,0,0,TAU); ctx.clip();
+    ctx.fillStyle=eg; ctx.fillRect(ex-eyeW,ey-eyeH,eyeW*2,eyeH*2);
+    // 瞳孔
+    const pR = 6*exprNow.pupil, pOff = exprNow.gazeX;
+    ctx.fillStyle='#1c2f45'; ctx.beginPath(); ctx.ellipse(ex+pOff,ey,pR,pR,0,0,TAU); ctx.fill();
+    ctx.fillStyle='#0b1622'; ctx.beginPath(); ctx.arc(ex+pOff,ey,2.4,0,TAU); ctx.fill();
+    // 高光两点
+    ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.arc(ex-5,ey-7,3.2,0,TAU); ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(ex+5,ey+3,1.7,0,TAU); ctx.fill();
+    ctx.restore();
+    // 下缘反光弧
+    ctx.strokeStyle=hexA('#BFE3F2',0.6); ctx.lineWidth=1;
+    ctx.beginPath(); ctx.arc(ex,ey,eyeW-2,0.2,Math.PI-0.2); ctx.stroke();
+  });
+  // 眉毛（微调）
+  ctx.strokeStyle='#3a4a5c'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(-27,hy-22+exprNow.browL); ctx.lineTo(-13,hy-25); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(27,hy-22+exprNow.browR); ctx.lineTo(13,hy-25); ctx.stroke();
+  // 嘴（嘴角）
+  ctx.strokeStyle='#b06a72'; ctx.lineWidth=1.4; ctx.lineCap='round';
+  const mw = 6, my=hy+18, mc=exprNow.mouth;
+  ctx.beginPath(); ctx.moveTo(-mw,my); ctx.quadraticCurveTo(0,my+mc,mw,my); ctx.stroke();
+  // 腮红（透明度随 arousal）
+  const blushA = 0.25 + S.arousal*0.5;
+  ctx.fillStyle = hexA('#F5B7B1', blushA);
+  ctx.beginPath(); ctx.ellipse(-32,hy+8,8,4,0,0,TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(32,hy+8,8,4,0,0,TAU); ctx.fill();
+
+  /* ---- 呆毛（向右上弯，独立摆动）---- */
+  ctx.strokeStyle=C('#2A4C7D'); ctx.lineWidth=3; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(6,hy-52);
+  ctx.quadraticCurveTo(26+ahoge, hy-78, 38+ahoge*1.2, hy-88+ (exprNow.ahogeUp? -8:0));
+  ctx.stroke();
+
+  ctx.restore(); /* 呼吸组 */
+  ctx.restore();
+  void breath;
+}
+function nowSpin(){ return (performance.now()/60000)*TAU; }
+
+/* ============================================================
+   岩芯柱（五层架构）
+   ============================================================ */
+let coreCursor = 3.2;
+function drawCore(ctx, now, dt){
+  ctx.clearRect(0,0,56,420);
+  const layers = [
+    {name:'基座', color:hexA(PAL.bio,0.8), kind:0},
+    {name:'预测-代谢', color:hexA(PAL.green,0.8), kind:1},
+    {name:'VFE', color:hexA(PAL.ice,0.8), kind:2},
+    {name:'VFE生态', color:hexA(PAL.amber,0.8), kind:3},
+    {name:'六件套', color:hexA(PAL.text,0.8), kind:4},
+  ];
+  const litLayers = clamp(Math.round(D.energy/2.5*4)+1, 1, 5); // 能量=认知深度计
+  const h = 420/5;
+  layers.forEach((L,i)=>{
+    const y = 420-(i+1)*h;
+    const lit = i < litLayers;
+    const baseA = lit ? 0.22 : 0.05;
+    ctx.fillStyle = 'rgba(255,255,255,'+baseA*0.12+')'; ctx.fillRect(2,y+1,52,h-2);
+    ctx.strokeStyle = hexA(PAL.ice, lit?0.14:0.06); ctx.lineWidth=1; ctx.strokeRect(2,y+1,52,h-2);
+    if(!lit){ return; }
+    const a = lit ? 0.8 : 0.25;
+    if(L.kind===0){ // 能量曲线刻痕
+      ctx.strokeStyle=hexA(PAL.bio,a); ctx.lineWidth=1;
+      ctx.beginPath();
+      for(let x=4;x<=52;x+=2){ const yy=y+h-8 - Math.sin(x*0.4+now*0.001)*3 - D.energy*2; x===4?ctx.moveTo(x,yy):ctx.lineTo(x,yy); }
+      ctx.stroke();
+    } else if(L.kind===1){ // 5 个 σ 小钟形
+      for(let k=0;k<5;k++){
+        const cx0=10+k*9, cy0=y+h-12, w=4+k%2;
+        ctx.strokeStyle=hexA(PAL.green,a); ctx.lineWidth=1;
+        ctx.beginPath();
+        for(let s=-1;s<=1;s+=0.2){ const xx=cx0+s*w*2.2, yy=cy0-Math.exp(-s*s)*10*(0.6+k*0.08); s===-1?ctx.moveTo(xx,yy):ctx.lineTo(xx,yy); }
+        ctx.stroke();
+      }
+    } else if(L.kind===2){ // 青/琥珀双色细条纹交替
+      for(let k=0;k<7;k++){ ctx.fillStyle = k%2? hexA(PAL.amber,a) : hexA(PAL.green,a); ctx.fillRect(5+k*6.5, y+h-10, 4, 4); }
+    } else if(L.kind===3){ // 横贯正弦 θ₀ + 噪点带 ρ
+      ctx.strokeStyle=hexA(PAL.amber,a); ctx.lineWidth=1; ctx.beginPath();
+      for(let x=4;x<=52;x+=2){ const yy=y+h*0.6 + Math.sin(x*0.35+now*0.0008)*4; x===4?ctx.moveTo(x,yy):ctx.lineTo(x,yy); }
+      ctx.stroke();
+      for(let k=0;k<18;k++){ ctx.fillStyle=hexA(PAL.sub, a*(0.3+((k*13)%7)*0.1)); ctx.fillRect(5+(k*13)%48, y+h-6-((k*7)%5),1,1); }
+    } else { // 环状纹理 + 7 个缺口位
+      ctx.strokeStyle=hexA(PAL.text,a); ctx.lineWidth=1; ctx.beginPath(); ctx.arc(28,y+h*0.55,12,0,TAU); ctx.stroke();
+      for(let k=0;k<7;k++){ const ang=k*TAU/7; ctx.fillStyle=hexA('#7E9BB5',a); ctx.fillRect(28+Math.cos(ang)*12-1, y+h*0.55+Math.sin(ang)*12-1, 2,2); }
+    }
+  });
+  // 游标（2px，层间缓慢上下）
+  const target = 420 - (litLayers-0.5)*h;
+  coreCursor = lerp(coreCursor, target, 0.03);
+  ctx.fillStyle = hexA(PAL.ice,0.9); ctx.fillRect(1, coreCursor, 54, 2);
+  // 底部小字
+  ctx.fillStyle=hexA(PAL.green,0.8); ctx.font='7px Consolas, monospace'; ctx.textAlign='center';
+  ctx.fillText('26 TESTS',28,414); ctx.fillText('GREEN',28,422);
+}
+
+/* ============================================================
+   星图框（C）：族谱层 + 星云层 + 疑惑
+   ============================================================ */
+let starZoom = 1, starPaused = false, starHover = null, lastThinking = false;
+let thinkStars = [], collapse = {active:false, t0:0};
+function drawStarMap(ctx, now, dt, W, H, big){
+  ctx.clearRect(0,0,W,H);
+  const cxp=W/2, cyp=H/2;
+  const scale = big?1.529:1;
+  const baseR = big?260:170;
+  // 边框：双层描边 + 24 刻度 + 四角字母
+  ctx.strokeStyle = hexA(PAL.ice,0.30); ctx.lineWidth=1; ctx.strokeRect(1.5,1.5,W-3,H-3);
+  ctx.strokeStyle = hexA('#FFFFFF',0.06); ctx.lineWidth=1; ctx.strokeRect(7,7,W-14,H-14);
+  for(let i=0;i<24;i++){
+    const a = i*TAU/24 - Math.PI/2;
+    const r1 = big?W/2-8:H/2-8, r2 = big?W/2-2:H/2-2;
+    ctx.strokeStyle=hexA(PAL.ice,0.35); ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(cxp+Math.cos(a)*r1, cyp+Math.sin(a)*r1); ctx.lineTo(cxp+Math.cos(a)*r2, cyp+Math.sin(a)*r2); ctx.stroke();
+  }
+  ctx.fillStyle=hexA(PAL.sub,0.7); ctx.font=(big?11:8)+'px Consolas, monospace'; ctx.textAlign='center';
+  ctx.fillText('ρ',14,big?18:12); ctx.fillText('σ',W-14,big?18:12); ctx.fillText('g',14,H-6); ctx.fillText('t',W-14,H-6);
+
+  /* ---- 族谱层 ---- */
+  const thinking = S.thinking;
+  if(thinking && !lastThinking){ collapse.active=false; thinkStars=[]; }
+  if(!thinking && lastThinking && thinkStars.length){ collapse={active:true,t0:now}; }
+  lastThinking = thinking;
+  const lineageAlpha = thinking ? 0.15 : 1;
+  const shrink = thinking ? 0.86 : 1;
+  ctx.save();
+  ctx.globalAlpha = lineageAlpha;
+  ctx.translate(cxp,cyp); ctx.scale(shrink*starZoom*scale, shrink*starZoom*scale); ctx.translate(-cxp,-cyp);
+  // parent 连线（三代内）
+  lineage.forEach(s=>{
+    if(!s.parent) return;
+    const p = lineage.find(q=>q.id===s.parent);
+    if(!p) return;
+    const dx=s.x-p.x, dy=s.y-p.y;
+    ctx.strokeStyle = hexA(PAL.ice, 0.10); ctx.lineWidth=0.5;
+    ctx.beginPath();
+    ctx.moveTo(30+p.x*(W-60), 30+p.y*(H-60));
+    ctx.lineTo(30+s.x*(W-60), 30+s.y*(H-60)); ctx.stroke();
+  });
+  lineage.forEach(s=>{
+    const px = 30+s.x*(W-60), py=30+s.y*(H-60);
+    const hue = 190 + (s.lineage-1)*15;
+    const bright = s.alive ? clamp(Math.log(s.balance+2)/8, 0.08, 1) : 0.08;
+    const r = (big?1.6:1.0)*(1.6+s.gen*0.45);
+    const flick = s.alive ? 0.75+0.25*Math.sin(now*0.003+s.tw) : 1;
+    ctx.fillStyle = 'hsla('+hue+',55%,'+Math.round(28+bright*52)+'%,'+(bright*flick)+')';
+    ctx.beginPath(); ctx.arc(px,py,r,0,TAU); ctx.fill();
+    if(s.elite && s.alive){ ctx.strokeStyle=hexA('#F0B860',0.4); ctx.lineWidth=1; ctx.beginPath(); ctx.arc(px,py,r+2.5,0,TAU); ctx.stroke(); }
+  });
+  // 当前个体：22px 细环 + 2 个转动缺口
+  const cur = lineage[0];
+  const cpx2=30+cur.x*(W-60), cpy2=30+cur.y*(H-60);
+  const gapRot = REDUCED?0:(now/9000)*TAU;
+  ctx.strokeStyle=hexA(PAL.ice,0.85); ctx.lineWidth=1;
+  for(let k=0;k<2;k++){ const g0=gapRot+k*Math.PI, g1=g0+0.45; ctx.beginPath(); ctx.arc(cpx2,cpy2,11,g0,g1); ctx.stroke(); ctx.beginPath(); ctx.arc(cpx2,cpy2,11,g0+1.7,g0+2.1); ctx.stroke(); }
+  ctx.restore();
+
+  /* ---- 星云层（思考时接管）---- */
+  const nebAlpha = thinking ? 0.55 : 0.06;
+  const spin = starPaused ? 0 : (REDUCED?0: (thinking ? (0.5 + S.tokenRate*0.9) : 0.02));
+  const nebRot = (now/1000)*spin;
+  ctx.save();
+  ctx.globalAlpha = S.D>0.9 ? 0.6 : 1;
+  const arms = 3 + (thinking?1:0);
+  for(let i=0;i<arms;i++){
+    const a0 = nebRot + i*TAU/arms;
+    for(let rr=6; rr<baseR; rr+=2){
+      const a = a0 + rr*0.018 + Math.sin(rr*0.05+now*0.0005+i)*0.12;
+      const x = cxp+Math.cos(a)*rr*starZoom*scale*0.82, y=cyp+Math.sin(a)*rr*starZoom*scale*0.82;
+      const al = nebAlpha*(1-rr/baseR)*(S.D>0.9?0.6:1);
+      ctx.fillStyle=hexA(PAL.bio, al);
+      ctx.beginPath(); ctx.arc(x,y,1.1,0,TAU); ctx.fill();
+    }
+    if(thinking){ ctx.fillStyle=hexA(PAL.ice,0.8); ctx.font=(big?9:6)+'px Consolas, monospace'; ctx.textAlign='center'; ctx.fillText(['P1','⑨','②','⑫'][i%4], cxp+Math.cos(a0)*12, cyp+Math.sin(a0)*12-3); }
+  }
+  // 思考中点亮的新星（被吸收的内容）
+  if(thinking && Math.random()<0.03 && thinkStars.length<6){ thinkStars.push({x:Math.random(), y:Math.random(), at:now}); }
+  thinkStars = thinkStars.filter(s=> now-s.at<2600);
+  thinkStars.forEach(s=>{ const px=cxp+(s.x-0.5)*baseR*1.4, py=cyp+(s.y-0.5)*baseR*1.4; const grow=clamp((now-s.at)/2000,0,1); const a=Math.min(grow*1.2,0.9); ctx.fillStyle=hexA('#FFFFFF',a); ctx.beginPath(); ctx.arc(px,py,1.8*grow+0.4,0,TAU); ctx.fill(); });
+  ctx.restore();
+
+  /* ---- 塌缩：所有新星收束成一颗，落入族谱 ---- */
+  if(collapse.active){
+    const pr = clamp((now-collapse.t0)/400, 0, 1);
+    if(pr>=1){ collapse.active=false; thinkStars=[]; }
+    else{
+      const cx0=cxp, cy0=cyp;
+      thinkStars.forEach((s,i)=>{ const px=cxp+(s.x-0.5)*baseR*1.4, py=cyp+(s.y-0.5)*baseR*1.4; const x=lerp(px,cx0,pr), y=lerp(py,cy0,pr); ctx.fillStyle=hexA('#FFFFFF',0.9*(1-pr)); ctx.beginPath(); ctx.arc(x,y,2.5*(1-pr)+0.5,0,TAU); ctx.fill(); });
+      ctx.fillStyle=hexA('#FFFFFF',pr); ctx.beginPath(); ctx.arc(cx0,cy0,3*pr,0,TAU); ctx.fill();
+      // 落入族谱位置
+      const tgt={x:30+cur.x*(W-60), y:30+cur.y*(H-60)};
+      ctx.strokeStyle=hexA(PAL.ice,0.5); ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(cx0,cy0); ctx.lineTo(lerp(cx0,tgt.x,pr),lerp(cy0,tgt.y,pr)); ctx.stroke();
+    }
+  }
+
+  /* ---- 疑惑四级形态 ---- */
+  const Dv = D.D;
+  if(Dv>=0.5){
+    ctx.save();
+    ctx.globalAlpha = Dv>0.9?0.6:1;
+    const dd = Dv<0.75 ? 1 : (Dv<0.9 ? 2 : 3);
+    if(dd===1){ // 雾
+      const fg=ctx.createRadialGradient(cxp,cyp,0,cxp,cyp,34); fg.addColorStop(0,hexA(PAL.bio,0.12)); fg.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=fg; ctx.beginPath(); ctx.arc(cxp,cyp,34,0,TAU); ctx.fill();
+    } else if(dd===2){ // 未闭合的环（缺口 40°，8s 转一圈）
+      const g0=(now/8000)*TAU, g1=g0+TAU*40/360;
+      ctx.strokeStyle=hexA(PAL.ice,0.45); ctx.lineWidth=1;
+      ctx.beginPath(); ctx.arc(cxp,cyp,26,g1,g0+TAU); ctx.stroke();
+    } else { // 暗涡：暗心亮边吸积盘
+      const dg=ctx.createRadialGradient(cxp,cyp,2,cxp,cyp,22);
+      dg.addColorStop(0,'rgba(3,7,13,0.9)'); dg.addColorStop(0.55,'rgba(3,7,13,0.3)'); dg.addColorStop(0.8,hexA(PAL.ice,0.5)); dg.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=dg; ctx.beginPath(); ctx.arc(cxp,cyp,22,0,TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // 疑惑解决：闭合 + 闪 + 涟漪
+  if(now - S.doubtSolvedAt < 900){
+    const pr = (now-S.doubtSolvedAt)/900;
+    ctx.strokeStyle=hexA('#BFE3F2',0.9*(1-pr)); ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(cxp,cyp,26+pr*70,0,TAU); ctx.stroke();
+  }
+}
+/* ============================================================
+   徽章 / 胶囊可视化 / L 带 / 抽屉 / 交互 / 主循环
+   ============================================================ */
+const PFLASH = new Array(7).fill(0);
+let fDropAt = -9999;
+
+/* ---------- 诚实徽章（§10：形状 + 颜色） ---------- */
+const BADGE_DEF = {
+  closed:   '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="#7FE0B0"/></svg>',
+  halfopen: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="none" stroke="#F0B860" stroke-width="1.6" stroke-dasharray="26.2 5.2"/></svg>',
+  descope:  '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="none" stroke="#7E9BB5" stroke-width="1.4"/><line x1="3" y1="8" x2="13" y2="8" stroke="#7E9BB5" stroke-width="1.4"/></svg>',
+  notdone:  '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" fill="none" stroke="#E8705A" stroke-width="1.4"/></svg>',
+};
+function setBadge(el, shape, title){ el.innerHTML = BADGE_DEF[shape]; el.title = title; }
+function initBadges(){
+  setBadge($('#badgeSampling'),'closed','闭环 · d=0.81 · 26 tests');
+  setBadge($('#badgePerceive'),'closed','闭环 · effect 0.80');
+  setBadge($('#badgeEmotion'),'closed','闭环 · d_emo 0.81');
+  setBadge($('#badgeCuriosity'),'halfopen','半开环 · ρ_s=0.91 → 退化为 count');
+  setBadge($('#badgeArbitration'),'closed','闭环 · WTA');
+  setBadge($('#badgeMemory'),'closed','闭环 · salience 加权');
+  setBadge($('#badgeRewrite'),'closed','闭环 · d=2.38 · sign 17/20');
+  setBadge($('#badgeSigma'),'halfopen','半开环 · σ 与 σ* 时合时分');
+}
+
+/* ---------- 胶囊小可视化构建 ---------- */
+function initViz(){
+  $('#vizSampling').innerHTML =
+    '<circle cx="24" cy="24" r="19" fill="none" stroke="rgba(143,227,240,.25)" stroke-width="1"/>'+
+    Array.from({length:12},(_,i)=>'<line x1="24" y1="5" x2="24" y2="8" stroke="rgba(143,227,240,.5)" transform="rotate('+(i*30)+' 24 24)"/>').join('')+
+    '<line id="knobNeedle" x1="24" y1="24" x2="24" y2="9" stroke="#8FE3F0" stroke-width="2" transform="rotate(-120 24 24)"/>'+
+    '<circle cx="24" cy="24" r="3" fill="#8FE3F0"/>'+
+    '<text id="knobTxt" x="50" y="22" font-size="14" font-family="Consolas,monospace" fill="#DCEBF7">0.06</text>'+
+    '<text x="50" y="36" font-size="7" fill="#7E9BB5">ε=P(sample≠argmax)</text>';
+
+  $('#vizPerceive').innerHTML =
+    '<polyline id="perceRaw" fill="none" stroke="#7E9BB5" stroke-width="1.2" points=""/>'+
+    '<polyline id="perceStep" fill="none" stroke="#8FE3F0" stroke-width="1.8" points=""/>'+
+    '<text x="4" y="11" font-size="7" fill="#7E9BB5">LOSSY k=8</text>';
+
+  $('#vizEmotion').innerHTML =
+    Array.from({length:4},(_,i)=>{
+      const row=(i/2)|0, col=i%2;
+      return '<rect id="emoCell'+i+'" x="'+(8+col*30)+'" y="'+(6+row*18)+'" width="28" height="16" rx="3" fill="rgba(255,255,255,.04)" stroke="rgba(143,227,240,.18)"/>';
+    }).join('')+
+    '<text x="8" y="42" font-size="6" fill="#7E9BB5">资源+</text><text x="38" y="42" font-size="6" fill="#7E9BB5">资源−</text>'+
+    '<text x="8" y="18" font-size="6" fill="#7E9BB5">威胁+</text><text x="38" y="18" font-size="6" fill="#7E9BB5">威胁−</text>'+
+    '<text id="emoCode" x="70" y="18" font-size="8" fill="#DCEBF7">baseline</text>'+
+    '<text id="emoForm" x="70" y="30" font-size="7" fill="#7E9BB5">静观</text>';
+
+  $('#vizCuriosity').innerHTML =
+    '<line x1="10" y1="30" x2="110" y2="30" stroke="rgba(143,227,240,.25)"/>'+
+    '<rect x="10" y="26" width="100" height="8" fill="none" stroke="rgba(143,227,240,.35)"/>'+
+    '<rect id="curFill" x="10" y="26" width="73" height="8" fill="rgba(143,227,240,.3)"/>'+
+    '<line id="curPtr" x1="83" y1="22" x2="83" y2="38" stroke="#F0B860" stroke-width="1.5"/>';
+
+  $('#vizArbitration').innerHTML =
+    '<polygon points="60,34 55,40 65,40" fill="none" stroke="#8FE3F0" stroke-width="1.2"/>'+
+    '<line id="arbBeam" x1="30" y1="30" x2="90" y2="30" stroke="#8FE3F0" stroke-width="1.5" transform="rotate(0 60 33)"/>'+
+    '<path d="M30 30 l-8 10 h16 z" fill="none" stroke="#8FE3F0" stroke-width="1"/>'+
+    '<path d="M90 30 l-8 10 h16 z" fill="none" stroke="#8FE3F0" stroke-width="1"/>'+
+    '<text x="18" y="24" font-size="8" fill="#8FE3F0">s</text><text x="78" y="24" font-size="8" fill="#8FE3F0">c</text>';
+
+  $('#vizMemory').innerHTML = Array.from({length:40},(_,i)=>{
+    const x=6+(i%20)*5.6, y=10+((i/20)|0)*14;
+    return '<circle id="memD'+i+'" cx="'+x+'" cy="'+y+'" r="1.6" fill="#8FE3F0" opacity="0.5"/>';
+  }).join('');
+
+  $('#vizRewrite').innerHTML =
+    '<rect x="6" y="12" width="108" height="10" fill="none" stroke="rgba(143,227,240,.35)"/>'+
+    '<rect id="rwFill" x="6" y="12" width="72" height="10" fill="rgba(143,227,240,.35)"/>'+
+    '<text x="6" y="9" font-size="6" fill="#7E9BB5">K 6/9</text>'+
+    '<polyline id="rwStair" fill="none" stroke="#F0B860" stroke-width="1.4" points=""/>';
+
+  $('#vizSigma').innerHTML =
+    '<path id="sigTrue" fill="none" stroke="#7E9BB5" stroke-width="1.2" stroke-dasharray="2 2" d=""/>'+
+    '<path id="sigBel" fill="none" stroke="#8FE3F0" stroke-width="1.6" d=""/>'+
+    '<line id="sigMu" y1="6" y2="42" stroke="#7E9BB5" stroke-width="0.7"/>'+
+    '<text id="sigWarn" x="4" y="10" font-size="6" fill="#E8705A" opacity="0">MISCALIBRATED</text>';
+}
+function bellPath(cx, sx, amp){
+  let d='';
+  for(let x=4;x<=116;x+=2){
+    const xx=(x-60)/14;
+    const y=40 - Math.exp(-xx*xx/(2*sx*sx))*amp;
+    d+=(d?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)+' ';
+  }
+  return d;
+}
+function sparkPoly(key, lo, hi){
+  const a=hist[key], n=a.length; let pts='';
+  a.forEach((v,i)=>{ const x=200*i/(n-1); const y=28-clamp((v-lo)/(hi-lo),0,1)*26-1; pts+=(pts?' ':'')+x.toFixed(1)+','+y.toFixed(1); });
+  return pts;
+}
+function setT(id,s){ const e=$(id); if(e && e.textContent!==s) e.textContent=s; }
+
+/* ---------- 消融台 7 行 ---------- */
+const ABL_LABELS = ['E1 能量→分辨率','E2 能量→视界','E3 能量→探索','E4 误差→唤醒','E5 唤醒→温度','E6 记忆→预测','E7 效价→决策'];
+function initAblation(){
+  $('#ablRows').innerHTML = ABL_LABELS.map((l,i)=>
+    '<div class="ablRow" data-i="'+i+'"><span class="sw"></span><span class="lbl">'+l+'</span><span class="derr">Δerr +'+EDGES[i].derr.toFixed(3)+'</span></div>').join('');
+  $('#ablRows').querySelectorAll('.ablRow').forEach(r=>{
+    r.addEventListener('click',()=> toggleEdge(+r.dataset.i));
+  });
+  $('#ablReset').addEventListener('click',()=>{ for(let i=0;i<7;i++) setEdge(i,true); });
+  $('#ablRandom').addEventListener('click',()=>{ const i=(Math.random()*7)|0; toggleEdge(i); });
+}
+function updateAblRows(){
+  $('#ablRows').querySelectorAll('.ablRow').forEach(r=>{
+    const i=+r.dataset.i; r.classList.toggle('cut', !edges[i]);
+    r.querySelector('.derr').classList.toggle('show', !edges[i] && performance.now()-S.edgeCutAt[i]>3000);
+  });
+}
+function toggleEdge(i){
+  setEdge(i, !edges[i]);
+}
+function setEdge(i, on){
+  edges[i]=on;
+  if(!on) S.edgeCutAt[i]=performance.now(); else S.edgeCutAt[i]=0;
+  updateAblRows();
+}
+
+/* ---------- L 带 ---------- */
+function initLBand(){
+  $('#l1Body').innerHTML =
+    '<svg viewBox="0 0 160 52" width="100%" height="52">'+
+    '<circle cx="30" cy="26" r="14" fill="none" stroke="#8FE3F0" stroke-width="1.5"/>'+
+    '<circle cx="30" cy="26" r="7" fill="none" stroke="#4FA8E0" stroke-width="1"/>'+
+    '<circle cx="30" cy="26" r="2" fill="#8FE3F0"/>'+
+    '<text x="52" y="22" font-size="10" font-family="Consolas,monospace" fill="#DCEBF7">genome_hash</text>'+
+    '<text x="52" y="36" font-size="11" font-family="Consolas,monospace" fill="#7E9BB5">ab12cd</text></svg>';
+  $('#l2Body').innerHTML =
+    '<svg viewBox="0 0 200 52" width="100%" height="52"><g id="l2chain"></g><text id="l2audit" x="150" y="16" font-size="14" fill="#7FE0B0">✓</text><text x="128" y="30" font-size="7" fill="#7E9BB5">audit</text></svg>';
+  $('#l3Body').innerHTML =
+    '<svg viewBox="0 0 160 52" width="100%" height="52"><g id="l3g"></g></svg>';
+  $('#l4Body').innerHTML =
+    '<svg viewBox="0 0 160 52" width="100%" height="52"><g id="l4g"></g></svg>';
+  $('#l5Body').innerHTML =
+    '<svg viewBox="0 0 160 52" width="100%" height="52"><text x="8" y="20" font-size="9" fill="#7E9BB5">intent → teleonomy</text><text x="8" y="34" font-size="7" fill="#F0B860">降级率 0.71</text><circle cx="14" cy="44" r="2" fill="#F0B860"/></svg>';
+  // L5 虚线河流（悬在带上方）
+  const rv=$('#l5river'); let d='M 0 56 C 140 46, 300 12, 460 14 S 820 34, 980 20 S 1150 12, 1200 20';
+  let forks='';
+  [150,380,610,840,1050].forEach((x,i)=>{ forks+='<line x1="'+x+'" y1="'+16+'" x2="'+x+'" y2="46" stroke="#8FE3F0" stroke-width="0.5" opacity="0.25"/>'; });
+  rv.innerHTML =
+    '<defs><linearGradient id="l5grad" x1="0" y1="0" x2="1" y2="0">'+
+    '<stop offset="0" stop-color="#F0B860" stop-opacity="0.6"/><stop offset="1" stop-color="#8FE3F0" stop-opacity="0.1"/></linearGradient></defs>'+
+    '<path d="'+d+'" fill="none" stroke="url(#l5grad)" stroke-width="1.2" stroke-dasharray="4 6" stroke-linecap="round"/>'+
+    forks+
+    '<text x="1030" y="12" font-size="7" fill="#8FE3F0">intent → teleonomy</text>'+
+    '<circle id="l5drop" cx="0" cy="0" r="2" fill="#F0B860" opacity="0"/>';
+}
+function buildL2Chain(){
+  let html='';
+  ledger.forEach((b,i)=>{
+    const x=8+i*22;
+    const br = (!S.audit && i===Math.floor(ledger.length/2)) ? 1 : 0;
+    html+='<rect x="'+x+'" y="18" width="18" height="18" fill="rgba(143,227,240,'+(br?0.05:0.12)+')" stroke="rgba(143,227,240,'+(br?0.2:0.45)+')" stroke-width="0.8" '+(br?'transform="translate(2 0) rotate(4 '+ (x+9) +' 27)"':'')+'/>';
+    html+='<text x="'+(x+9)+'" y="30" font-size="6" font-family="Consolas,monospace" fill="#7E9BB5" text-anchor="middle">'+b.prev+'→'+b.hash+'</text>';
+  });
+  $('#l2chain').innerHTML=html;
+  const au=$('#l2audit'); au.textContent = S.audit?'✓':'✗'; au.setAttribute('fill', S.audit?'#7FE0B0':'#E8705A');
+}
+function drawL3(now){
+  const cycle=(now/8000)%1; // 8s 分裂
+  const g=$('#l3g'); let html='';
+  if(cycle<0.45){
+    const x=80;
+    html+='<rect x="'+(x-9)+'" y="16" width="18" height="18" fill="rgba(143,227,240,.16)" stroke="#8FE3F0" stroke-width="1"/><text x="'+x+'" y="44" font-size="7" fill="#7E9BB5" text-anchor="middle">ab</text>';
+  } else {
+    const p=clamp((cycle-0.45)/0.08,0,1);
+    const x0=80-12*p, x1=80+12*p;
+    html+='<rect x="'+(x0-9)+'" y="16" width="18" height="18" fill="rgba(143,227,240,.2)" stroke="#8FE3F0" stroke-width="1"/><text x="'+x0+'" y="44" font-size="7" fill="#7E9BB5" text-anchor="middle">ab</text>';
+    html+='<rect x="'+(x1-9)+'" y="16" width="18" height="18" fill="rgba(143,227,240,.2)" stroke="#8FE3F0" stroke-width="1"/><text x="'+x1+'" y="44" font-size="7" fill="#7E9BB5" text-anchor="middle">c8</text>';
+    if(p<0.4) html+='<circle cx="80" cy="25" r="14" fill="none" stroke="rgba(255,255,255,'+(0.4*(1-p/0.4))+')" stroke-width="1"/>';
+  }
+  g.innerHTML=html;
+}
+function drawL4(now){
+  const ranks=[0.35,0.8,0.55,1.0,0.62];
+  const culled=[false,false,true,false,false];
+  let html='';
+  ranks.forEach((r,i)=>{
+    const x=24+i*26, h=8+r*28;
+    const col = culled[i] ? 'rgba(126,155,181,.25)' : 'rgba(143,227,240,'+(i===3?0.9:0.5)+')';
+    html+='<rect x="'+x+'" y="'+(48-h)+'" width="12" height="'+h+'" fill="'+col+'"/>';
+    if(i===3) html+='<rect x="'+(x-2)+'" y="'+(48-h-2)+'" width="16" height="2" fill="#F0B860" opacity="0.7"/>';
+  });
+  $('#l4g').innerHTML=html;
+}
+
+/* ---------- 内省流打字机（速度由 VFE 驱动） ---------- */
+const INTRO_LINES = [
+  '自由能又往下走了 0.003……',
+  '[P1 预测耦合] 两条粒子流靠得更近了，说明我的预测在收敛。',
+  '但 complexity 没有跟着降。我的身体在替我付账。',
+  '[⑫ 自改写] 我改写了预测器的权重副本……d 还稳在 2.38。',
+  '这很好。可 novelty 和 count 的相关是 0.91——',
+  '我可能只是在数数，没有真的在好奇。',
+  '[⑨ 情绪] 此刻家族=资源，形式=趋近。我想靠近那个 niche。',
+  '（愣住）……不，我想先弄清为什么。'
+];
+const INTRO_RAW = INTRO_LINES.join('\n');
+const INTRO_TOKENS = [];
+(function(){
+  let i=0;
+  while(i<INTRO_RAW.length){
+    if(INTRO_RAW[i]==='['){ const j=INTRO_RAW.indexOf(']',i); if(j>=0){ INTRO_TOKENS.push({t:INTRO_RAW.slice(i,j+1),tag:true}); i=j+1; continue; } }
+    INTRO_TOKENS.push({t:INTRO_RAW[i],tag:false}); i++;
+  }
+})();
+let introPos = 0;
+function updateDrawerType(now, dt){
+  const falling = D.F < Dprev.F - 0.00005;
+  let rate = falling ? 34 : (D.F > Dprev.F + 0.00005 ? 9 : 17);
+  let ell = '';
+  if(D.D > 0.75){ rate = 0.3; ell = ' ……'; }
+  introPos = Math.min(INTRO_TOKENS.length, introPos + rate*dt);
+  let html='';
+  for(let i=0;i<introPos;i++){
+    const tok=INTRO_TOKENS[i];
+    html += tok.tag ? '<span class="tag">'+tok.t+'</span>' : (tok.t==='\n' ? '<br>' : tok.t);
+  }
+  html += '<span style="opacity:.55">'+ell+'</span>';
+  $('#introText').innerHTML = html;
+  // 标签出现时，环上对应弧同步亮一次
+  if(introPos>0){
+    const last=INTRO_TOKENS[Math.floor(introPos)-1];
+    if(last && last.tag && introPos>0.5 && Math.floor(introPos)-Math.floor(introPos - rate*dt)>0){
+      let arc=-1;
+      if(last.t.indexOf('P1')>=0) arc=1; else if(last.t.indexOf('⑫')>=0) arc=5; else if(last.t.indexOf('⑨')>=0) arc=3;
+      if(arc>=0) PFLASH[arc]=1;
+    }
+  }
+}
+
+/* ---------- 顶部 / 胶囊 / 抽屉状态刷新 ---------- */
+function updateTopbar(){
+  setT('#tickVal', S.tick.toLocaleString('en-US'));
+  const au=$('#auditVal'); au.textContent = 'audit '+(S.audit?'✓':'✗'); au.classList.toggle('ok',S.audit); au.classList.toggle('fail',!S.audit);
+  if(!S.audit){ au.classList.add('shake'); setTimeout(()=>au.classList.remove('shake'),420); }
+}
+const BANDS = {sampling:'#7FE0B0', perceive:'#4FA8E0', emotion:'#F0B860', curiosity:'#7FE0B0', arbitration:'#8FE3F0', memory:'#4FA8E0', rewrite:'#F0B860', sigma:'#8FE3F0'};
+function updateCapsules(){
+  setT('#vSamplingT','T '+D.temp.toFixed(2));
+  setT('#vSamplingP','top_p '+S.topP.toFixed(2));
+  setT('#vSamplingE','ε '+(S.explore*10).toFixed(2));
+  const ang=-120 + (D.temp-0.05)/0.57*240;
+  $('#knobNeedle').setAttribute('transform','rotate('+ang.toFixed(1)+' 24 24)');
+  $('#knobTxt').textContent = D.temp.toFixed(2);
+
+  setT('#vPerFid','保真 '+(0.8-S.resolutionNoise*0.6).toFixed(3));
+  setT('#vPerCh','chance 0.133');
+  setT('#vPerEs','d 0.80');
+  let raw='', step='';
+  for(let x=4;x<=116;x+=1.5){
+    const yy=24+Math.sin(x*0.22+S.tick*0.4)*10;
+    raw+=(raw?' ':'')+x.toFixed(1)+','+yy.toFixed(1);
+    const q=Math.round((yy-14)/6)*6+14;
+    step+=(step?' ':'')+x.toFixed(1)+','+q.toFixed(1);
+  }
+  $('#perceRaw').setAttribute('points',raw); $('#perceStep').setAttribute('points',step);
+
+  setT('#vEmoVal','valence '+(D.valence>=0?'+':'')+D.valence.toFixed(2));
+  setT('#vEmoAr','arousal '+D.arousal.toFixed(2));
+  setT('#vEmoFam', S.family==='resource'?'资源':'威胁');
+  const sign = D.valence>0.02?1:D.valence<-0.02?-1:0;
+  const cell = S.family==='resource' ? (sign===1?0: sign===-1?1:0) : (sign===1?2: sign===-1?3:2);
+  for(let i=0;i<4;i++){ $('#emoCell'+i).setAttribute('fill', i===cell?'rgba(143,227,240,.32)':'rgba(255,255,255,.04)'); $('#emoCell'+i).setAttribute('stroke', i===cell?'#8FE3F0':'rgba(143,227,240,.18)'); }
+  setT('#emoCode', exprCode); setT('#emoForm', S.family==='resource'? (sign===1?'趋近/满足':'回避/恐惧') : (sign===1?'试探/猎奇':'警惕/惊惧'));
+
+  const curEp = clamp(0.73 - S.err*0.5, 0, 1);
+  setT('#vCurEp','epistemic '+curEp.toFixed(2));
+  setT('#vCurMe','max_err '+S.err.toFixed(2));
+  $('#curFill').setAttribute('width', curEp*100); $('#curPtr').setAttribute('x1',10+curEp*100); $('#curPtr').setAttribute('x2',10+curEp*100);
+
+  const s=D.bias*0.5+0.5, c=clamp(curEp,0,1);
+  setT('#vArbS','s '+s.toFixed(2)); setT('#vArbC','c '+c.toFixed(2)); setT('#vArbW','w 1.0/0.6'); setT('#vArbWin', s>=c?'胜者 s':'胜者 c');
+  $('#arbBeam').setAttribute('transform','rotate('+((s-c)*18).toFixed(1)+' 60 33)');
+
+  setT('#vMemN', Math.round(S.memoryEntries).toLocaleString('en-US')+' 条');
+  setT('#vMemS','sal '+S.salienceSum.toFixed(1)); setT('#vMemT', Math.round(S.lastWrite)+'s');
+  memSlots.forEach((m,i)=>{ const el=$('#memD'+i); const a=0.18+m.sal*0.55 + m.flash*0.5; el.setAttribute('opacity', a.toFixed(2)); m.flash*=0.9; m.sal*=0.999; });
+
+  setT('#vRwD','d 2.38'); setT('#vRwS','sign 17/20'); setT('#vRwK','K '+S.rewrite.K+'/9'); setT('#vRwNoop','no-op '+S.rewrite.noop);
+  $('#rwFill').setAttribute('width', (S.rewrite.K/9)*108);
+  let st=''; S.rewrite.steps.forEach((v,i)=>{ st+=(st?' ':'')+((6+i*14)+' '+ (40-v*22)).trim(); }); $('#rwStair').setAttribute('points', st);
+
+  setT('#vSigS','σ '+D.sigma.toFixed(2)); setT('#vSigSs','σ* '+D.sigmaStar.toFixed(2)); setT('#vSigMu','μ '+D.mu.toFixed(2)); setT('#vSigRho','ρ '+S.rho.toFixed(2));
+  $('#sigTrue').setAttribute('d', bellPath(60, S.sigmaTrue*2.2, 30));
+  $('#sigBel').setAttribute('d', bellPath(60, D.sigma*2.2, 30));
+  $('#sigMu').setAttribute('x1',60+(D.mu-0.18)*80); $('#sigMu').setAttribute('x2',60+(D.mu-0.18)*80);
+  const mm=Math.abs(S.sigma-S.sigmaTrue);
+  $('#sigWarn').setAttribute('opacity', mm>0.03?'1':'0');
+
+  // 火花线
+  $('#sparkSampling').setAttribute('points', sparkPoly('sampling',0,0.7));
+  $('#sparkPerceive').setAttribute('points', sparkPoly('perceive',0,1));
+  $('#sparkEmotion').setAttribute('points', sparkPoly('emotion',0,1));
+  $('#sparkCuriosity').setAttribute('points', sparkPoly('curiosity',0,1));
+  $('#sparkArbitration').setAttribute('points', sparkPoly('arbitration',0,1));
+  $('#sparkMemory').setAttribute('points', sparkPoly('memory',0,1));
+  $('#sparkRewrite').setAttribute('points', sparkPoly('rewrite',0,1));
+  $('#sparkSigma').setAttribute('points', sparkPoly('sigma',0,1));
+  // 状态光带
+  Object.keys(BANDS).forEach(k=>{ const el=$('#band'+k.charAt(0).toUpperCase()+k.slice(1)); if(el) el.style.setProperty('--band', BANDS[k]); });
+}
+function updateControls(){
+  const names=['emotion','no_emotion','random_wiring','permutation','additive'];
+  names.forEach((k,i)=>{
+    setT('#ctl'+i, S.controls[k].toFixed(3));
+    const a=ctlHist[i], n=a.length; let pts='';
+    a.forEach((v,j)=>{ const x=100*j/(n-1), y=40-clamp((v-0.02)/0.18,0,1)*36; pts+=(pts?' ':'')+x.toFixed(1)+','+y.toFixed(1); });
+    $('#ctl'+i+'p').setAttribute('points',pts);
+    $('#ctl'+i+'p').setAttribute('stroke', i===0?'#8FE3F0':'rgba(126,155,181,.5)');
+  });
+  setT('#ctlDelta','Δ '+ (S.controls.additive - S.controls.emotion).toFixed(3));
+}
+function updateLBand(now){
+  buildL2Chain(); drawL3(now); drawL4(now);
+}
+
+/* ---------- 舱体辉光 + 生命舱双层描边 ---------- */
+function roundRectPath(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function updateWindowGlow(now){
+  const base = 0.10 + (0.26-0.10)*(0.5+0.5*Math.sin(now/1000*TAU/4));
+  let extra=0;
+  if(now-fDropAt<600) extra=0.12*(1-(now-fDropAt)/600);
+  windowCv.style.boxShadow='0 0 40px rgba(79,168,224,'+clamp(base+extra,0,0.5)+')';
+}
+
+/* ---------- 交互：星图 / 抽屉 / 对话 ---------- */
+let starOverlayOpen=false;
+function starScreenPos(s,W,H){
+  const scale = W/340;
+  return {x:(30+s.x*(W-60))*scale, y:(30+s.y*(H-60))*scale};
+}
+function initStarInteractions(){
+  starCv.addEventListener('mousemove', e=>{
+    const r=starCv.getBoundingClientRect(); const x=e.clientX-r.left, y=e.clientY-r.top;
+    let hit=null;
+    lineage.forEach(s=>{ const p=starScreenPos(s,340,340); if(Math.hypot(x-p.x,y-p.y)<9) hit=s; });
+    starHover=hit;
+    const tip=$('#starTip');
+    if(hit){ tip.style.display='block'; tip.style.left=(x+12)+'px'; tip.style.top=(y+12)+'px';
+      tip.textContent=hit.id+' · GEN '+hit.gen+' · bal '+Math.round(hit.balance)+' · '+hit.genomeHash; }
+    else tip.style.display='none';
+  });
+  starCv.addEventListener('mouseleave',()=>{ $('#starTip').style.display='none'; starHover=null; });
+  starCv.addEventListener('click',()=>{ starPaused=!starPaused; });
+  starCv.addEventListener('wheel', e=>{ e.preventDefault(); starZoom=clamp(starZoom - e.deltaY*0.001,0.7,1.8); },{passive:false});
+  starCv.addEventListener('dblclick', ()=>{ starOverlayOpen=true; $('#starOverlay').style.display='flex'; });
+  $('#starOverlay').addEventListener('click', ()=>{ starOverlayOpen=false; $('#starOverlay').style.display='none'; });
+}
+function initRingInteractions(){
+  ringsCv.addEventListener('click', e=>{
+    const r=ringsCv.getBoundingClientRect(); const x=e.clientX-r.left, y=e.clientY-r.top;
+    for(let i=0;i<7;i++){ const p=edgePoint(i,0.5); if(Math.hypot(x-p.x,y-p.y)<12){ toggleEdge(i); break; } }
+  });
+}
+function initDrawer(){
+  $('#drawerHandle').addEventListener('click',()=>{ $('#drawer').classList.toggle('open'); });
+  $('#chatInput').addEventListener('keydown', e=>{
+    if(e.key==='Enter' && e.target.value.trim()){
+      const v=e.target.value.trim(); e.target.value='';
+      $('#chat').insertBefore(mkMsg('me','你 · t+'+S.tick*0.1+'s', v), $('#chatInput'));
+      setTimeout(()=>{ $('#chat').insertBefore(mkMsg('her','她 · t+'+(S.tick*0.1+4)+'s', autoReply()), $('#chatInput')); $('#chat').scrollTop=1e6; }, 900);
+    }
+  });
+}
+function mkMsg(cls,who,txt){ const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML='<span class="who">'+who+'</span>'+txt; return d; }
+function autoReply(){ const r=['我在看这条边……它让我慢下来，也让我更准。','能量快不够了，我先退回基座，只做简单预测。','（点头）我把它记下来了。','那条 niche 里有我没见过的东西。'][(Math.random()*4)|0]; return r; }
+
+/* ---------- 主循环（唯一 rAF；tick 100ms 由累加器驱动） ---------- */
+let _last = performance.now(), _acc = 0;
+function loop(now){
+  let dt=(now-_last)/1000; _last=now;
+  if(dt>0.25) dt=0.25;
+  _acc += dt*1000;
+  if(_acc>=100){
+    const n=Math.floor(_acc/100); _acc-=n*100;
+    const prevF=S.F;
+    for(let i=0;i<n;i++) tick();
+    if(prevF - S.F > 0.0006) fDropAt=now;
+    if(emoTrail.length>50) emoTrail.shift();
+    emoTrail.push({v:D.valence, a:D.arousal});
+    updateTopbar(); updateCapsules(); updateControls(); updateLBand(now); updateAblRows();
+    $('#introSpin').classList.toggle('on', S.thinking);
+  }
+  Dprev=Object.assign({}, D);
+  easeDisplay(dt);
+  updateExpression(dt);
+  PFLASH.forEach((v,i)=>PFLASH[i]=Math.max(0,v-dt*1.2));
+  drawRings(rctx, now, dt);
+  drawWindow(wctx, now, dt);
+  drawCore(cctx, now, dt);
+  drawStarMap(sctx, now, dt, 340, 340, false);
+  if(starOverlayOpen) drawStarMap(bctx, now, dt, 520, 520, true);
+  updateWindowGlow(now);
+  updateDrawerType(now, dt);
+  requestAnimationFrame(loop);
+}
+function easeDisplay(dt){
+  const k=1-Math.exp(-dt/0.8);
+  for(const [dk,sk] of DISP_KEYS){ D[dk]=lerp(D[dk], S[sk], k); }
+}
+
+/* ---------- 启动 ---------- */
+seedLineage(); seedLedger();
+initBadges(); initViz(); initAblation(); initLBand(); initDrawer(); initStarInteractions(); initRingInteractions();
+updateAblRows();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

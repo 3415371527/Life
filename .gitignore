@@ -1,3 +1,13 @@
-/target
+target/
+node_modules/
 *.log
 review-*.txt
+
+# Minecraft 运行时/二进制（非源码）
+minecraft/node/
+minecraft/node.zip
+minecraft/bot/.npm-cache/
+minecraft/server/libraries/
+minecraft/server/versions/
+minecraft/server/world/
+minecraft/server/*.jar

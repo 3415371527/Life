@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AYANE · Minecraft 实况</title>
+<style>
+  :root {
+    --bg: #04070d;
+    --panel: #0a1220;
+    --panel2: #0e1a2c;
+    --line: #1c2c44;
+    --text: #c8d8f0;
+    --dim: #5f7290;
+    --accent: #58d8a8;
+    --accent2: #6fc3ff;
+    --warn: #e8b85a;
+    --danger: #e86a6a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 18px; background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  header .title { font-size: 15px; letter-spacing: 1px; }
+  header .title b { color: var(--accent); }
+  header .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
+  header .dot.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  header .sp { flex: 1; }
+  header .now { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  header a { color: var(--accent2); text-decoration: none; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; }
+  header a:hover { background: var(--panel2); }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- 左：实况流 ---------- */
+  .feed { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .feed .hd {
+    padding: 12px 18px 8px; font-size: 12px; letter-spacing: 2px; color: var(--dim);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .feed .hd b { color: var(--text); font-weight: 600; }
+  .feed .hd .count { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #log { flex: 1; overflow-y: auto; padding: 4px 18px 18px; }
+  #log::-webkit-scrollbar { width: 3px; }
+  #log::-webkit-scrollbar-thumb { background: rgba(143,227,240,.16); }
+
+  .item {
+    display: flex; align-items: baseline; gap: 10px;
+    padding: 9px 12px; margin-bottom: 6px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    font-size: 13px; line-height: 1.5;
+    animation: none;
+  }
+  .item.new { animation: flash .9s ease; border-color: var(--accent); }
+  @keyframes flash { 0% { background: rgba(88,216,168,.18); } 100% { background: var(--panel2); } }
+  .item .t { color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .item .tag {
+    flex: none; font-size: 11px; padding: 1px 8px; border-radius: 10px;
+    border: 1px solid var(--line); color: var(--text); white-space: nowrap;
+  }
+  .item .txt { color: var(--text); word-break: break-all; }
+  .empty { padding: 30px 10px; text-align: center; color: var(--dim); font-size: 13px; line-height: 1.8; }
+
+  /* ---------- 右：状态 ---------- */
+  aside {
+    width: 330px; background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px;
+  }
+  aside h2 { font-size: 12px; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+
+  .bar { height: 8px; background: #14202f; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .6s; }
+  .bar > i.warn { background: var(--warn); }
+  .bar > i.danger { background: var(--danger); }
+
+  .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin: 6px 0; }
+  .row .k { color: var(--dim); }
+  .row .v { font-variant-numeric: tabular-nums; }
+
+  .emo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .emo .cell { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; text-align: center; }
+  .emo .cell .n { font-size: 11px; color: var(--dim); }
+  .emo .cell .v { font-size: 16px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .pos { font-family: Consolas, monospace; font-size: 12px; color: var(--accent2); }
+  .inv { font-size: 12px; color: var(--dim); line-height: 1.6; word-break: break-all; }
+  .act { font-size: 14px; color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <span class="title"><b>AYANE</b> · Minecraft 实况</span>
+  <span class="now" id="clock">–</span>
+  <span class="sp"></span>
+  <a href="/minecraft/index.html">第一人称</a>
+  <a href="/ds/index.html">← 回 2D 生命舱</a>
+</header>
+<main>
+  <section class="feed">
+    <div class="hd"><b>操作实况</b> LIVE FEED <span class="count" id="count"></span></div>
+    <div id="log"></div>
+  </section>
+  <aside>
+    <div>
+      <h2>身体</h2>
+      <div class="card">
+        <div class="row"><span class="k">生命</span><span class="v" id="health">–</span></div>
+        <div class="bar"><i id="healthBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">饱食</span><span class="v" id="food">–</span></div>
+        <div class="bar"><i id="foodBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">位置</span><span class="v pos" id="pos">–</span></div>
+        <div class="row"><span class="k">当前</span><span class="v act" id="activity">–</span></div>
+      </div>
+    </div>
+    <div>
+      <h2>需求</h2>
+      <div class="card">
+        <div class="row"><span class="k">饿</span><span class="v" id="hunger">–</span></div>
+        <div class="bar"><i id="hungerBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">渴</span><span class="v" id="thirst">–</span></div>
+        <div class="bar"><i id="thirstBar" style="width:0%"></i></div>
+        <div class="row"><span class="k">冷</span><span class="v" id="cold">–</span></div>
+        <div class="bar"><i id="coldBar" style="width:0%"></i></div>
+      </div>
+    </div>
+    <div>
+      <h2>情绪</h2>
+      <div class="emo">
+        <div class="cell"><div class="n">效价</div><div class="v" id="valence">–</div></div>
+        <div class="cell"><div class="n">唤醒</div><div class="v" id="arousal">–</div></div>
+        <div class="cell"><div class="n">恐惧</div><div class="v" id="fear">–</div></div>
+        <div class="cell"><div class="n">好奇</div><div class="v" id="curiosity">–</div></div>
+      </div>
+    </div>
+    <div>
+      <h2>经历</h2>
+      <div class="card">
+        <div class="row"><span class="k">吃了</span><span class="v" id="eatCount">–</span></div>
+        <div class="row"><span class="k">饮水</span><span class="v" id="drinkCount">–</span></div>
+        <div class="row"><span class="k">存活</span><span class="v" id="survived">–</span></div>
+      </div>
+    </div>
+    <div>
+      <h2>背包</h2>
+      <div class="card"><div class="inv" id="inventory">–</div></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const KIND = {
+  danger: { label: '逃命', color: '#e86a6a' },
+  eat:    { label: '进食', color: '#58d8a8' },
+  drink:  { label: '饮水', color: '#6fc3ff' },
+  hunt:   { label: '猎食', color: '#e89a5a' },
+  food:   { label: '捡拾', color: '#e8b85a' },
+  night:  { label: '守夜', color: '#a48ae8' },
+  move:   { label: '移动', color: '#7f90ad' },
+};
+function hhmmss(ms) {
+  const d = new Date(ms);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function setBar(el, v, max) {
+  const p = Math.max(0, Math.min(100, v / max * 100));
+  el.style.width = p + '%';
+  el.className = (p < 25 ? 'danger' : p < 45 ? 'warn' : '');
+}
+let lastMaxAt = 0;
+function renderLog(actions) {
+  const log = $('log');
+  if (!actions || !actions.length) {
+    log.innerHTML = '<div class="empty">还没有实况记录。<br>等 bot 上线后，这里会滚动显示她此刻在做什么——猎食、逃命、找水、守夜。</div>';
+    $('count').textContent = '';
+    return;
+  }
+  // actions 是 bot 端 unshift 进来的（最新在前）
+  const frag = document.createDocumentFragment();
+  let newMax = lastMaxAt;
+  for (const a of actions) {
+    if (a.at > newMax) newMax = a.at;
+    const k = KIND[a.kind] || KIND.move;
+    const d = document.createElement('div');
+    d.className = 'item' + (a.at > lastMaxAt ? ' new' : '');
+    d.innerHTML =
+      '<span class="t">' + hhmmss(a.at) + '</span>' +
+      '<span class="tag" style="border-color:' + k.color + ';color:' + k.color + '">' + k.label + '</span>' +
+      '<span class="txt"></span>';
+    d.querySelector('.txt').textContent = a.text;
+    frag.appendChild(d);
+  }
+  log.replaceChildren(frag);
+  $('count').textContent = actions.length + ' 条';
+  lastMaxAt = newMax;
+}
+async function poll() {
+  try {
+    const r = await fetch('/minecraft/state.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('no state');
+    const s = await r.json();
+    $('dot').classList.add('on');
+    $('clock').textContent = '世界 ' + (s.world || 'overworld') + (s.isNight ? ' · 夜' : ' · 昼');
+    $('health').textContent = s.health + ' / 20';
+    $('food').textContent = s.food + ' / 20';
+    setBar($('healthBar'), s.health, 20);
+    setBar($('foodBar'), s.food, 20);
+    $('pos').textContent = `(${s.pos.x}, ${s.pos.y}, ${s.pos.z})`;
+    $('activity').textContent = s.activity || (s.lastText || '–');
+    $('hunger').textContent = s.hunger.toFixed(2);
+    $('thirst').textContent = s.thirst.toFixed(2);
+    $('cold').textContent = s.cold.toFixed(2);
+    setBar($('hungerBar'), s.hunger, 1);
+    setBar($('thirstBar'), s.thirst, 1);
+    setBar($('coldBar'), s.cold, 1);
+    $('valence').textContent = s.valence.toFixed(2);
+    $('arousal').textContent = s.arousal.toFixed(2);
+    $('fear').textContent = s.fear.toFixed(2);
+    $('curiosity').textContent = s.curiosity.toFixed(2);
+    $('eatCount').textContent = s.eatCount;
+    $('drinkCount').textContent = s.drinkCount;
+    $('survived').textContent = s.survivedTicks + ' s';
+    $('inventory').textContent = (s.inventory && s.inventory.length) ? s.inventory.join('、') : '空';
+    renderLog(s.actions);
+  } catch (e) {
+    $('dot').classList.remove('on');
+  }
+}
+poll();
+setInterval(poll, 1500);
+</script>
+</body>
+</html>

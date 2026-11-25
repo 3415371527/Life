@@ -1,0 +1,526 @@
+// AYANE 的 Minecraft 身体
+// mineflayer bot 连本地 vanilla 1.20.1 服务器，把她的需求（饿/渴/冷）映射成
+// 真实 Minecraft 动作（吃真食物、靠近水、夜里找光），情绪从真实处境实时算。
+// 状态落盘到 web/minecraft/state.json（观测站页面轮询）+ her-state.json（需求续命）。
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const mineflayer = require('mineflayer');
+const { pathfinder, Movements, goals } = require('mineflayer-pathfinder');
+const Vec3 = require('vec3');
+
+const PASSIVE_MOBS = new Set(['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'cod', 'salmon', 'tropical_fish', 'mooshroom', 'horse', 'donkey', 'mule', 'turtle', 'panda', 'fox', 'bee', 'goat', 'axolotl', 'frog']);
+const HOSTILE_MOBS = new Set(['zombie', 'skeleton', 'spider', 'creeper', 'witch', 'zombified_piglin', 'drowned', 'husk', 'stray', 'slime', 'phantom', 'enderman', 'cave_spider']);
+
+const HOST = '127.0.0.1';
+const PORT = 25565;
+const NAME = 'AYANE';
+const VIEWER_PORT = 3007;
+
+const WEB_STATE = 'D:/game/game/Life/web/minecraft/state.json';
+const SAVE_STATE = path.join(__dirname, 'her-state.json');
+
+// ---------------- 需求/情绪模型（从 2D sim 语义迁移到 Minecraft 身体） ----------------
+// hunger 0..1、thirst 0..1、cold 0..1；情绪 valence/arousal/fear/curiosity。
+const Needs = {
+  hunger: 0.3,
+  thirst: 0.3,
+  cold: 0.2,
+  valence: 0.0,
+  arousal: 0.2,
+  fear: 0.0,
+  curiosity: 0.3,
+  eatCount: 0,
+  drinkCount: 0,
+  survivedTicks: 0,
+  lastText: '',
+  actions: [],      // 实况动作日志（本次会话，落盘到 state.json 给观测站页面轮询）
+  activity: '',     // 当前活动（连续状态去重 + 实况流「当前」标签）
+  activityKind: '', // 当前活动类别（逃命/进食/饮水/猎食/捡拾/守夜/移动）
+
+  load() {
+    try {
+      const j = JSON.parse(fs.readFileSync(SAVE_STATE, 'utf8'));
+      Object.assign(this, j);
+      console.log('[AYANE] 需求从存档续命：', JSON.stringify({ hunger: this.hunger, thirst: this.thirst, cold: this.cold, eatCount: this.eatCount }));
+    } catch (e) { /* 首次启动无存档 */ }
+  },
+  save() {
+    try {
+      fs.writeFileSync(SAVE_STATE, JSON.stringify({
+        hunger: this.hunger, thirst: this.thirst, cold: this.cold,
+        valence: this.valence, arousal: this.arousal, fear: this.fear, curiosity: this.curiosity,
+        eatCount: this.eatCount, drinkCount: this.drinkCount, survivedTicks: this.survivedTicks,
+      }, null, 2));
+    } catch (e) {}
+  },
+  tick() {
+    this.hunger = Math.min(1, this.hunger + 0.0016);   // 慢慢变饿
+    this.thirst = Math.min(1, this.thirst + 0.0012);   // 慢慢变渴
+    // 冷：夜里/泡水变冷，白天/近光回暖（在 update() 里结合世界状态再调）
+  },
+};
+
+// ---------------- bot 创建 ----------------
+const bot = mineflayer.createBot({
+  host: HOST,
+  port: PORT,
+  username: NAME,
+  auth: 'offline',
+  // 别让默认的自动装备/看地板干扰她
+  version: '1.20.1',
+});
+
+Needs.load();
+
+let mcData = null;
+
+// 30 秒连不上服务器就退出，交给启动器守护循环重启（服务器晚起也能最终连上）
+const spawnTimeout = setTimeout(() => {
+  if (!bot.entity) {
+    console.log('[AYANE] 30 秒内没连上服务器，退出等守护重启');
+    process.exit(1);
+  }
+}, 30000);
+bot.once('spawn', () => clearTimeout(spawnTimeout));
+
+bot.once('spawn', () => {
+  mcData = require('minecraft-data')(bot.version);
+  bot.loadPlugin(pathfinder);
+  const defaultMove = new Movements(bot, mcData);
+  defaultMove.canDig = false;       // 先不挖方块，专注生存
+  defaultMove.allow1by1towers = false;
+  bot.pathfinder.setMovements(defaultMove);
+  console.log('[AYANE] 已出生。世界：', bot.game.dimension, '位置：', bot.entity.position);
+
+  // 第一人称 3D 画面（观测站页面 iframe 它）
+  try {
+    const { mineflayer: mineflayerViewer } = require('prismarine-viewer');
+    mineflayerViewer(bot, { port: VIEWER_PORT, firstPerson: true });
+    console.log('[AYANE] 第一人称画面已开：http://127.0.0.1:' + VIEWER_PORT + '/');
+  } catch (e) {
+    console.log('[AYANE] 3D 画面启动失败（降级：只有状态面板）：', e.message);
+  }
+});
+
+bot.on('error', (e) => {
+  console.log('[AYANE] bot error:', e.message);
+});
+
+// 断线/被踢 → 退出，由启动器守护循环自动拉起，重新连服务器（位置/背包/血量由服务器存档续上）
+bot.on('kicked', (reason) => {
+  console.log('[AYANE] 被踢出：', JSON.stringify(reason));
+  process.exit(0);
+});
+
+bot.on('end', () => {
+  console.log('[AYANE] 连接断开');
+  process.exit(0);
+});
+
+// ---------------- 工具 ----------------
+function isWater(pos) {
+  if (!mcData) return false;
+  try {
+    const b = bot.blockAt(pos);
+    return b && b.name === 'water';
+  } catch (e) { return false; }
+}
+
+function isLava(pos) {
+  if (!mcData) return false;
+  try {
+    const b = bot.blockAt(pos);
+    return b && b.name === 'lava';
+  } catch (e) { return false; }
+}
+
+// 最近的敌对怪物（生存威胁）
+function nearestHostile(maxDist) {
+  let best = null;
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e || e === bot.entity) continue;
+    if (e.type === 'mob' && HOSTILE_MOBS.has(e.name)) {
+      const d = e.position.distanceTo(bot.entity.position);
+      if (d < maxDist && (!best || d < best.dist)) best = { entity: e, dist: d };
+    }
+  }
+  return best;
+}
+
+// 逃离某个实体：往反方向跑
+async function flee(from) {
+  const me = bot.entity.position;
+  const away = me.minus(from.position).normalize();
+  const target = me.plus(away.scaled(18));
+  try {
+    await bot.pathfinder.goto(new goals.GoalNear(target.x, me.y, target.z, 1), 2500);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 附近的被动动物（食物来源）
+function nearbyAnimals(maxDist) {
+  const out = [];
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e || e === bot.entity) continue;
+    if (e.type === 'mob' && PASSIVE_MOBS.has(e.name)) {
+      const d = e.position.distanceTo(bot.entity.position);
+      if (d < maxDist) out.push({ entity: e, dist: d });
+    }
+  }
+  out.sort((a, b) => a.dist - b.dist);
+  return out;
+}
+
+// 附近掉落在地上的可食物品
+function nearbyFoodItems(maxDist) {
+  const out = [];
+  for (const id in bot.entities) {
+    const e = bot.entities[id];
+    if (!e) continue;
+    if (e.name === 'item' && e.metadata) {
+      // item 实体：读其物品名判断能不能吃
+      try {
+        const itemId = e.metadata.find(m => m.key === 'itemstack_id')?.value;
+        // 简化：靠近后自动捡起，捡起后再判断
+        const d = e.position.distanceTo(bot.entity.position);
+        if (d < maxDist) out.push({ entity: e, dist: d });
+      } catch (err) {}
+    }
+  }
+  out.sort((a, b) => a.dist - b.dist);
+  return out;
+}
+
+// 背包里能吃的
+function findEdible() {
+  const foods = bot.foods || [];
+  if (!foods.length) return null;
+  // 优先吃恢复多的（foodPoints 高）
+  const mcFoods = mcData ? mcData.foodsArray : null;
+  const item = bot.inventory.items().find(it => {
+    if (mcFoods) return mcFoods.some(f => f.id === it.type);
+    return foods.some(f => f.name === it.name);
+  });
+  return item || null;
+}
+
+async function eat(item) {
+  try {
+    await bot.equip(item, 'hand');
+    await bot.consume();
+    Needs.eatCount += 1;
+    Needs.hunger = Math.max(0, Needs.hunger - 0.7);
+    // 效价（情绪）由 Rust 情感反射出，JS 不在此写。
+    logEvent('eat', '吃了一口 ' + (item.name || '食物'));
+    console.log('[AYANE] 吃了', item.name, 'food=', bot.food);
+    return true;
+  } catch (e) {
+    console.log('[AYANE] 吃失败', e.message);
+    return false;
+  }
+}
+
+async function hunt(mob) {
+  const { entity } = mob;
+  logEvent('hunt', '去猎食 ' + (entity.name || entity.mobType));
+  console.log('[AYANE] 去猎食：', entity.name || entity.mobType);
+  const deathPos = entity.position.clone();
+  try {
+    // 走到动物身边
+    await bot.pathfinder.goto(new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, 2));
+    // 攻击直到死亡（徒手打猪/牛要 ~10 下）
+    for (let i = 0; i < 22; i++) {
+      const cur = bot.entities[entity.id];
+      if (!cur || !cur.isValid) break;
+      await bot.lookAt(cur.position.offset(0, cur.height, 0));
+      try { bot.attack(cur, true); } catch (e) {}
+      await sleep(500);
+    }
+    await sleep(1200);
+    // 走回尸体位置，让掉落物自动捡起
+    try { await bot.pathfinder.goto(new goals.GoalNear(deathPos.x, deathPos.y, deathPos.z, 1)); } catch (e) {}
+    await sleep(800);
+    // 捡到能吃的就吃
+    const edible = findEdible();
+    if (edible) await eat(edible);
+    return true;
+  } catch (e) {
+    console.log('[AYANE] 猎食失败', e.message);
+    return false;
+  }
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ---------------- 实况动作日志 ----------------
+// 离散事件（吃/猎/逃/喝）每次必记；连续状态（游荡/夜里）按文本去重，避免每秒刷屏。
+// 心跳（mainLoop 里每 10 秒一条）只 push，不改 activity，保证实况流在稳定状态下也持续有内容。
+function pushAction(kind, text) {
+  Needs.actions.unshift({ at: Date.now(), kind, text });
+  if (Needs.actions.length > 120) Needs.actions.length = 120;
+}
+function logEvent(kind, text) {
+  pushAction(kind, text);
+  Needs.lastText = text;
+  Needs.activity = text;
+  Needs.activityKind = kind;
+}
+function setActivity(kind, text) {
+  if (Needs.activity === text) return;
+  logEvent(kind, text);
+}
+
+// ---------------- 情感反射服务桥：Observation → Rust 情感反射 → 目标 ----------------
+// 情绪/性格/本能映射永不离开 Rust（codex 命题D）：her.js 只做感知 + 动作，目标由 mind_server 出。
+const MIND_HOST = '127.0.0.1';
+const MIND_PORT = 17322;
+
+// 识别块：把「眼前是什么」映射成稳定刺激身份键（与 Rust associative::stimulus_id 对齐）。
+// 当前最小版：敌对=100、食物=1、无=0；后续可扩到具体方块/生物种类。
+function currentStimulusId(threat, hasFood) {
+  if (threat) return 100;
+  if (hasFood) return 1;
+  return 0;
+}
+
+// 后果反馈（outcome）的状态：跨决策帧追踪「上次动作让处境变好还是变差」。
+let lastStimulusId = 0;
+let lastWellbeing = 0.5;
+function wellbeingNow() {
+  const food = (bot.food ?? 20) / 20;
+  const health = (bot.health ?? 20) / 20;
+  const need = 1 - ((Needs.thirst ?? 0) + (Needs.cold ?? 0)) / 2;
+  return (food + health + need) / 3; // 0..1，越高越好
+}
+
+function mindRequest(obs) {
+  return new Promise((resolve) => {
+    const net = require('net');
+    const client = net.connect(MIND_PORT, MIND_HOST, () => {
+      client.write(JSON.stringify(obs) + '\n');
+    });
+    let buf = '';
+    client.on('data', (chunk) => {
+      buf += chunk;
+      if (buf.includes('\n')) {
+        try { resolve(JSON.parse(buf.trim())); } catch (e) { resolve(null); }
+        client.end();
+      }
+    });
+    client.on('error', () => resolve(null));
+    client.setTimeout(2000, () => { client.end(); resolve(null); });
+  });
+}
+
+// ---------------- 决策：目标由 Rust 情感反射出（非硬编码决策分支） ----------------
+async function decide() {
+  // 1. 语义感知（画面识别 = 结构化视野，非像素）：自身状态 + 需求 + 威胁 + 性格 + 食物名。
+  const threat = nearestHostile(24);
+  const isNight = !!(bot.time && bot.time.timeOfDay > 13000 && bot.time.timeOfDay < 23000);
+  const edibleNames = (mcData && mcData.foodsArray)
+    ? bot.inventory.items()
+        .filter(it => mcData.foodsArray.some(f => f.id === it.type))
+        .map(it => it.name)
+    : [];
+  // 后果反馈（outcome）：上次动作让「处境」（食物/血/需求）变好(+)还是变差(−)。
+  // 诚实口径：这是 wellbeing 差分的粗糙后果代理，不是因果后果——够驱动 RW 学「这个刺激大致好/坏」。
+  const wellbeing = wellbeingNow();
+  const outcome = lastStimulusId !== 0 ? (wellbeing - lastWellbeing) : null;
+
+  const obs = {
+    health: bot.health ?? 20,
+    food: bot.food ?? 20,
+    thirst: Needs.thirst ?? 0,
+    cold: Needs.cold ?? 0,
+    is_night: isNight,
+    threat_distance: threat ? threat.dist : null,
+    has_food: !!findEdible(),
+    food_names: edibleNames, // 供 Rust 常识选最好吃的
+    risk_aversion: 1.0, // 性格，后续从 alaya/aesthetics 继承演化
+    stimulus_id: currentStimulusId(threat, !!findEdible()), // 识别块：眼前是什么 → 身份键
+    outcome, // 上次动作后果（null=首帧/无刺激，服务端不学习）
+  };
+
+  // 记录本轮状态，供下一帧算 outcome。
+  lastStimulusId = obs.stimulus_id;
+  lastWellbeing = wellbeing;
+
+  // 2. 情感反射服务（Rust）：Observation → Response（目标 + 情绪数值）。
+  const resp = await mindRequest(obs);
+  if (!resp) {
+    // 情感反射服务不可达：明确记录（不静默 rest），退到保守动作等恢复。
+    console.log('[AYANE] 情感反射服务不可达（127.0.0.1:17322），保守休息');
+    setActivity('rest', '情感反射服务失联，保守休息');
+    return;
+  }
+  const goal = resp.goal;
+  Needs.valence = resp.valence;
+  Needs.arousal = resp.arousal;
+  Needs.curiosity = resp.curiosity;
+  Needs.fear = resp.fear; // 恐惧由 Rust 出，JS 不再另算（统一情绪模型）
+  if (isNight) Needs.cold = Math.min(1, Needs.cold + 0.003);
+  else Needs.cold = Math.max(0, Needs.cold - 0.004);
+
+  // 3. 目标 → 通用动作原语（执行层，非决策层）。
+  switch (goal) {
+    case 'flee': {
+      if (threat) {
+        logEvent('danger', '有危险（' + threat.entity.name + '），转身逃命');
+        await flee(threat.entity);
+      }
+      break;
+    }
+    case 'eat': {
+      // 优先吃 Rust 常识选出的最好食物（饱食点最高），退回 findEdible。
+      const preferred = resp.preferred_food;
+      const f = preferred
+        ? bot.inventory.items().find(it => it.name === preferred) || findEdible()
+        : findEdible();
+      if (f) {
+        await eat(f);
+      } else {
+        const animals = nearbyAnimals(48);
+        if (animals.length) {
+          await hunt(animals[0]);
+        } else {
+          const items = nearbyFoodItems(8);
+          if (items.length) {
+            const t = items[0].entity;
+            setActivity('food', '去捡地上的食物');
+            try { await bot.pathfinder.goto(new goals.GoalNear(t.position.x, t.position.y, t.position.z, 1)); } catch (e) {}
+          } else {
+            setActivity('move', '饿着肚子，找食物');
+            wander(24);
+          }
+        }
+      }
+      break;
+    }
+    case 'explore': {
+      setActivity('move', '探索');
+      // 好奇（Rust 出）→ 探索半径：越好奇走得越远。
+      const radius = 8 + (resp.curiosity || 0) * 24;
+      wander(radius);
+      break;
+    }
+    case 'rest': {
+      setActivity('rest', '休息');
+      break;
+    }
+    default: {
+      setActivity('move', '游荡');
+      wander(16);
+    }
+  }
+}
+
+function findNearbyWater(maxDist) {
+  if (!mcData) return null;
+  const p = bot.entity.position;
+  const r = 12;
+  for (let dx = -r; dx <= r; dx += 4) {
+    for (let dz = -r; dz <= r; dz += 4) {
+      const x = Math.floor(p.x) + dx, z = Math.floor(p.z) + dz;
+      const y = Math.floor(p.y);
+      if (isWater(new Vec3(x, y, z)) || isWater(new Vec3(x, y - 1, z))) {
+        const d = Math.hypot(dx, dz);
+        if (d <= maxDist) return { x, y, z, dist: d };
+      }
+    }
+  }
+  return null;
+}
+
+function wander(radius) {
+  const p = bot.entity.position;
+  const x = p.x + (Math.random() * 2 - 1) * radius;
+  const z = p.z + (Math.random() * 2 - 1) * radius;
+  try {
+    bot.pathfinder.setGoal(new goals.GoalNear(x, p.y, z, 2));
+  } catch (e) {}
+}
+
+// ---------------- 主循环：需求推进 + 决策 + 情绪 + 落盘 ----------------
+async function mainLoop() {
+  while (true) {
+    await sleep(1000);
+    if (!bot.entity || !mcData) continue;
+
+    Needs.tick();
+    Needs.survivedTicks += 1;
+
+    // 泡水 → 冷（需求，非情绪）；恐惧由 Rust 情感反射出，JS 不再另算。
+    const head = bot.entity.position.offset(0, bot.entity.height, 0);
+    if (isWater(head)) {
+      Needs.cold = Math.min(1, Needs.cold + 0.01);
+      try { bot.setControlState('jump', true); setTimeout(() => bot.setControlState('jump', false), 800); } catch (e) {}
+    }
+
+    // 情绪（valence/arousal/fear/curiosity）统一由 Rust 情感反射出，JS 不另算。
+    const foodLvl = bot.food / 20;
+    const healthLvl = bot.health / 20;
+
+    // 决策（不阻塞太久：每 tick 最多做一件动作）
+    try { await decide(); } catch (e) { console.log('[AYANE] 决策异常', e.message); }
+
+    // 心跳：每 10 秒记一条实况（带位置+需求），稳定状态下实况流也不会空
+    if (Needs.survivedTicks % 10 === 0) {
+      const p = bot.entity.position;
+      const base = Needs.activity || '活动';
+      pushAction(
+        Needs.activityKind || 'move',
+        base + ' · (' + Math.round(p.x) + ',' + Math.round(p.z) + ') · 饿' + Needs.hunger.toFixed(2) + ' 渴' + Needs.thirst.toFixed(2) + ' 血' + Math.round(bot.health)
+      );
+    }
+
+    // 落盘（每 3 秒）
+    if (Needs.survivedTicks % 3 === 0) {
+      Needs.save();
+      writeWebState(foodLvl, healthLvl);
+    }
+  }
+}
+
+function writeWebState(foodLvl, healthLvl) {
+  const p = bot.entity.position;
+  const state = {
+    at: Date.now(),
+    name: NAME,
+    world: bot.game.dimension,
+    pos: { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: Math.round(p.z * 10) / 10 },
+    health: Math.round(bot.health * 10) / 10,
+    food: Math.round(bot.food * 10) / 10,
+    foodLvl: Math.round(foodLvl * 100) / 100,
+    healthLvl: Math.round(healthLvl * 100) / 100,
+    hunger: Math.round(Needs.hunger * 100) / 100,
+    thirst: Math.round(Needs.thirst * 100) / 100,
+    cold: Math.round(Needs.cold * 100) / 100,
+    valence: Math.round(Needs.valence * 100) / 100,
+    arousal: Math.round(Needs.arousal * 100) / 100,
+    fear: Math.round(Needs.fear * 100) / 100,
+    curiosity: Math.round(Needs.curiosity * 100) / 100,
+    eatCount: Needs.eatCount,
+    drinkCount: Needs.drinkCount,
+    survivedTicks: Needs.survivedTicks,
+    lastText: Needs.lastText,
+    activity: Needs.activity,
+    actions: Needs.actions.slice(0, 80),
+    inventory: bot.inventory.items().map(i => i.name),
+    isNight: bot.time ? (bot.time.timeOfDay > 13000 && bot.time.timeOfDay < 23000) : false,
+  };
+  try {
+    fs.mkdirSync(path.dirname(WEB_STATE), { recursive: true });
+    fs.writeFileSync(WEB_STATE, JSON.stringify(state, null, 2));
+  } catch (e) {}
+}
+
+console.log('[AYANE] 身体启动，连', HOST + ':' + PORT, 'as', NAME);
+mainLoop();
