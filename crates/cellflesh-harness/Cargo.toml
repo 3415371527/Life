@@ -1,0 +1,16 @@
+[package]
+name = "cellflesh-harness"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# GPU 档（档二）：wgpu 扩散 stencil。默认不编译（零成本、零风险），
+# 用 `cargo build --features gpu` 显式开启后，运行时 `--gpu` 才可用（且 GRID<512 拒绝）。
+gpu = ["dep:wgpu", "dep:pollster"]
+
+[dependencies]
+cellflesh-types = { path = "../cellflesh-types" }
+cellflesh-substrate = { path = "../cellflesh-substrate" }
+# 只开 DX12 后端 + WGSL（最小依赖树；本机 AMD/Windows 走 d3d12，不拉 vulkan/gl 后端）。
+wgpu = { version = "24", optional = true, default-features = false, features = ["dx12", "wgsl"] }
+pollster = { version = "0.4", optional = true }
