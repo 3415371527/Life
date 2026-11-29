@@ -130,7 +130,7 @@ impl SeedOutcome {
 fn run_seed<P: Params>(seed: u64, handseed: Genome, n_ticks: u64, sample_every: u64, seed_at: (usize, usize)) -> (SeedOutcome, Vec<(u64, usize, usize, usize)>) {
     let mut grid = Grid::<P>::new();
     let ci = Grid::<P>::idx(seed_at.0, seed_at.1);
-    grid.state[ci] = CellState::Structure;
+    grid.state[ci] = CellState::Type0;
     grid.genome[ci] = Some(handseed);
     grid.energy[ci] = SEED_ENERGY;
 
@@ -192,7 +192,7 @@ fn count_lineages<P: Params>(grid: &Grid<P>, wild: &Genome) -> (usize, usize, us
     let mut hand = 0;
     let mut mutant = 0;
     for i in 0..P::GRID * P::GRID {
-        if grid.state[i] == CellState::Structure {
+        if grid.state[i].is_structure() {
             living += 1;
             match grid.genome[i] {
                 Some(g) if hamming(&g, wild) <= HAMMING_H => hand += 1,

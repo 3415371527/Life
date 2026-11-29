@@ -22,7 +22,7 @@ impl Params for PR {
 fn measure_r<P: Params>(genome: Genome, n_target: usize, seed: u64) -> f64 {
     let mut grid = Grid::<P>::new();
     let si = Grid::<P>::idx(P::GRID / 2, P::GRID / 2);
-    grid.state[si] = CellState::Structure;
+    grid.state[si] = CellState::Type0;
     grid.genome[si] = Some(genome);
     grid.lineage[si] = Some(0);
     grid.energy[si] = genome.replicate_threshold();

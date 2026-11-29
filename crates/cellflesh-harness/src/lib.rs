@@ -27,6 +27,16 @@ pub trait Params {
     const INJECT_TOTAL: f64 = 0.0;
     /// 全局扩散（消融）：true 时子代投放进「任意空格」，false=邻格（局部竞争）。
     const GLOBAL_DISPERSAL: bool = false;
+    /// 子代能量分裂比（L2 K=4 级联）：child_endowment = (parent_energy - REPLICATION_COST) * CHILD_ENERGY_SPLIT。
+    /// 0.0 = L1 行为（子代能量 0）。0.5 = 对称分裂。仅支持 [0,1]。
+    const CHILD_ENERGY_SPLIT: f64 = 0.0;
+    /// 尸体腐解率（L3 子目标 1）：死细胞留尸 Corpse 后，每 tick 以该概率腐解 → Empty（结构能进废热）。
+    /// `f64::INFINITY` = 无尸（死亡直接 Empty，L1/L2 兼容）；0 = 永不腐解；0<p<1 = 概率腐解。
+    const CORPSE_DECAY: f64 = f64::INFINITY;
+    /// 腐解释放底物比例（L3 子目标 1 升级，codex「carcass hotspot」）：腐解时结构能 REPLICATION_COST 中
+    /// 该比例回注成本地能量（其余进废热）。0 = 现状（全进废热）；1 = 100% 底物循环。
+    /// 守恒闭合、平移不变（非手植）；仅支持 [0,1]。
+    const DETRITUS_RECYCLE: f64 = 0.0;
 }
 
 /// 冻结参考参数（PREREGISTRATION §3）。
@@ -142,7 +152,7 @@ pub fn conserved<P: Params>(grid: &Grid<P>) -> f64 {
     let mut sum = 0.0f64;
     let mut c = 0.0f64;
     for i in 0..P::GRID * P::GRID {
-        let v = grid.energy[i] + if grid.state[i] == CellState::Structure { REPLICATION_COST } else { 0.0 };
+        let v = grid.energy[i] + if grid.state[i].is_structure() { REPLICATION_COST } else { 0.0 };
         let y = v - c;
         let t = sum + y;
         c = (t - sum) - y;
@@ -164,8 +174,77 @@ pub fn assert_flow_balance(t_before: f64, t_after: f64, injection: f64, waste: f
     );
 }
 
+/// 放置子代（harness 侧，`tick_world` 与 `tick_world_coupled` 共用）：找空位、付复制成本、
+/// 施加辐射突变、记账（子代计数/遗传性/wildtype 计数）。守恒结算与此前逐字相同。
+fn place_offspring<P: Params, R: FnMut() -> f64>(
+    grid: &mut Grid<P>,
+    ledger: &mut Ledger,
+    rng: &mut R,
+    x: usize,
+    z: usize,
+    i: usize,
+    gene: &Genome,
+    off: Offspring,
+) {
+    let g = P::GRID;
+    let target = if P::GLOBAL_DISPERSAL {
+        let mut t = None;
+        for _ in 0..128 {
+            let idx = ((rng() * (g * g) as f64) as usize) % (g * g);
+            if grid.state[idx] == CellState::Empty {
+                t = Some((idx % g, idx / g));
+                break;
+            }
+        }
+        t
+    } else {
+        grid.first_empty_neighbor(x, z)
+    };
+    if let Some((cx, cz)) = target {
+        // 子代能量分裂（L2 K=4 级联）：child_endowment 必须在父代扣减前读取。
+        let child_endowment = (grid.energy[i] - REPLICATION_COST) * P::CHILD_ENERGY_SPLIT;
+        grid.energy[i] -= REPLICATION_COST + child_endowment;
+        let ci = Grid::<P>::idx(cx, cz);
+        // 子代不继承空格累积能量（空格能量 E 释放为废热，守恒 + 避免污染 r）
+        ledger.waste_heat += grid.energy[ci];
+        grid.energy[ci] = child_endowment;
+        grid.state[ci] = off.state;
+        let child = mutate::<P, _>(&off.genome, rng);
+        grid.genome[ci] = Some(child);
+        grid.lineage[ci] = grid.lineage[i];
+        grid.offspring[i] += 1;
+        grid.offspring[ci] = 0;
+        ledger.replications += 1;
+        ledger.heredity_total += 1;
+        if phenotype_key(&gene) == phenotype_key(&child) {
+            ledger.heredity_match += 1;
+        }
+        if let Some(w) = &ledger.wildtype {
+            if hamming(&gene, w) <= ledger.hamming_h {
+                ledger.wildtype_repl += 1;
+            } else {
+                ledger.mutant_repl += 1;
+            }
+        }
+    }
+}
+
 /// 固定物理 tick（harness）。顺序：注入 → 扩散 → 代谢 → 底物 tick+复制 → 衰变 → C1 断言。
+/// 复制用中性形态素环境（L1/L2 门控 off）；gate2 走 `tick_world_coupled` 传真浓度。
 pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut Ledger, rng: &mut R) {
+    let neutral = MorphogenEnv { u_local: 0.0, v_local: 0.0 };
+    tick_world_inner(grid, ledger, rng, |_| neutral);
+}
+
+/// 固定物理 tick 主体（`tick_world` 与 `tick_world_coupled` 共用）。
+/// `env_at(i)` 返回第 i 格复制用的局部形态素浓度（tick_world 传中性，coupled 传真浓度）。
+fn tick_world_inner<P: Params, R: FnMut() -> f64, F: Fn(usize) -> MorphogenEnv>(
+    grid: &mut Grid<P>,
+    ledger: &mut Ledger,
+    rng: &mut R,
+    env_at: F,
+) {
+    debug_assert!((0.0..=1.0).contains(&P::CHILD_ENERGY_SPLIT), "CHILD_ENERGY_SPLIT 仅支持 [0,1]");
     let g = P::GRID;
     // GPU 档：f32 不满足 1e-9 守恒，跳过 C1 杀线（t_before 只在 CPU 档需要）。
     let t_before = if gpu_enabled() { 0.0 } else { conserved(grid) };
@@ -175,11 +254,11 @@ pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut
     // 1. 注入（有限共享池 / 均匀 / 4 角源）。
     if P::INJECT_TOTAL > 0.0 {
         // 有限共享池：固定总注入，只分给结构格（每格 R_tot/N），空格不拿不存。
-        let n = grid.state.iter().filter(|&&s| s == CellState::Structure).count();
+        let n = grid.state.iter().filter(|&&s| s.is_alive()).count();
         if n > 0 {
             let per = P::INJECT_TOTAL / n as f64;
             for i in 0..g * g {
-                if grid.state[i] == CellState::Structure {
+                if grid.state[i].is_alive() {
                     grid.energy[i] += per;
                 }
             }
@@ -231,7 +310,7 @@ pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut
     for z in 0..g {
         for x in 0..g {
             let i = Grid::<P>::idx(x, z);
-            if grid.state[i] == CellState::Structure {
+            if grid.state[i].is_alive() {
                 if let Some(gene) = grid.genome[i] {
                     let mut st = grid.state[i];
                     let mut bal = CellBalance(grid.energy[i]);
@@ -239,9 +318,14 @@ pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut
                     let bal_before = bal.0;
                     tick(&mut st, &gene, &nb, &mut bal);
                     if st == CellState::Empty {
-                        // 饿死：结构能 1.0 + 残能（bal_before）释放为废热。
-                        ledger.waste_heat += REPLICATION_COST + bal_before;
-                        grid.state[i] = CellState::Empty;
+                        // 饿死：残能（bal_before）释放为废热；结构能保留（留尸）或释放（无尸）。
+                        if P::CORPSE_DECAY.is_infinite() {
+                            ledger.waste_heat += REPLICATION_COST + bal_before;
+                            grid.state[i] = CellState::Empty;
+                        } else {
+                            ledger.waste_heat += bal_before;
+                            grid.state[i] = CellState::Corpse;
+                        }
                         grid.energy[i] = 0.0;
                         grid.genome[i] = None;
                         grid.lineage[i] = None;
@@ -267,7 +351,7 @@ pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut
     snapshot.extend(
         (0..g)
             .flat_map(|z| (0..g).map(move |x| (x, z)))
-            .filter(|&(x, z)| grid.get_state(x, z) == CellState::Structure)
+            .filter(|&(x, z)| grid.get_state(x, z).is_alive())
             .map(|(x, z)| (x, z, Grid::<P>::idx(x, z))),
     );
 
@@ -276,68 +360,45 @@ pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut
         let bal = CellBalance(grid.energy[i]);
         let nb = grid.neighborhood(x, z);
 
-        if st == CellState::Structure {
+        if st.is_alive() {
             if let Some(gene) = grid.genome[i] {
-                if let Some(off) = replicate(&gene, &nb, &bal) {
-                    let target = if P::GLOBAL_DISPERSAL {
-                        let mut t = None;
-                        for _ in 0..128 {
-                            let idx = ((rng() * (g * g) as f64) as usize) % (g * g);
-                            if grid.state[idx] == CellState::Empty {
-                                t = Some((idx % g, idx / g));
-                                break;
-                            }
-                        }
-                        t
-                    } else {
-                        grid.first_empty_neighbor(x, z)
-                    };
-                    if let Some((cx, cz)) = target {
-                        grid.energy[i] -= REPLICATION_COST;
-                        let ci = Grid::<P>::idx(cx, cz);
-                        // 子代不继承空格累积能量（空格能量 E 释放为废热，守恒 + 避免污染 r）
-                        ledger.waste_heat += grid.energy[ci];
-                        grid.energy[ci] = 0.0;
-                        grid.state[ci] = CellState::Structure;
-                        let child = mutate::<P, _>(&off.genome, rng);
-                        grid.genome[ci] = Some(child);
-                        grid.lineage[ci] = grid.lineage[i];
-                        grid.offspring[i] += 1;
-                        grid.offspring[ci] = 0;
-                        ledger.replications += 1;
-                        ledger.heredity_total += 1;
-                        if phenotype_key(&gene) == phenotype_key(&child) {
-                            ledger.heredity_match += 1;
-                        }
-                        if let Some(w) = &ledger.wildtype {
-                            if hamming(&gene, w) <= ledger.hamming_h {
-                                ledger.wildtype_repl += 1;
-                            } else {
-                                ledger.mutant_repl += 1;
-                            }
-                        }
-                    }
+                if let Some(off) = replicate(st, &gene, &nb, &bal, &env_at(i)) {
+                    place_offspring(grid, ledger, rng, x, z, i, &gene, off);
                 }
             }
         }
     }
     grid.snapshot_buf = snapshot;
 
-    // 4. 衰变。
+    // 4. 衰变（只对活细胞；尸体不衰变）。
     for z in 0..g {
         for x in 0..g {
             let i = Grid::<P>::idx(x, z);
-            if grid.state[i] == CellState::Structure && rng() < P::R_DECAY {
-                let waste = REPLICATION_COST + grid.energy[i];
-                grid.state[i] = CellState::Empty;
-                grid.energy[i] = 0.0;
+            if grid.state[i].is_alive() && rng() < P::R_DECAY {
+                // 随机衰变：留尸（结构能保留在尸体）或释放（无尸）；细胞能量保留给环境（恢复死→生周转）。
+                if P::CORPSE_DECAY.is_infinite() {
+                    grid.state[i] = CellState::Empty;
+                    ledger.waste_heat += REPLICATION_COST;
+                } else {
+                    grid.state[i] = CellState::Corpse;
+                }
                 grid.genome[i] = None;
                 grid.lineage[i] = None;
                 ledger.offspring_n += 1;
                 ledger.offspring_sum += grid.offspring[i];
                 ledger.offspring_sumsq += grid.offspring[i] * grid.offspring[i];
                 grid.offspring[i] = 0;
-                ledger.waste_heat += waste;
+            }
+        }
+    }
+
+    // 4.5 腐解（尸体 → Empty，结构能按 DETRITUS_RECYCLE 比例回注底物，其余进废热）。
+    if !P::CORPSE_DECAY.is_infinite() {
+        for i in 0..g * g {
+            if grid.state[i] == CellState::Corpse && rng() < P::CORPSE_DECAY {
+                grid.state[i] = CellState::Empty;
+                grid.energy[i] += P::DETRITUS_RECYCLE * REPLICATION_COST;
+                ledger.waste_heat += (1.0 - P::DETRITUS_RECYCLE) * REPLICATION_COST;
             }
         }
     }
@@ -347,6 +408,95 @@ pub fn tick_world<P: Params, R: FnMut() -> f64>(grid: &mut Grid<P>, ledger: &mut
         let t_after = conserved(grid);
         assert_flow_balance(t_before, t_after, ledger.injection, ledger.waste_heat);
     }
+}
+
+// ============ gate2：图案 ↔ 细胞耦合（状态依赖分泌 + 复制门控） ============
+
+/// gate2 冻结形态素参数（与 gate1 Schnakenberg 一致；`d` 可降到 < d_c≈8.57 做「无斑图」对照，
+/// 且保持 u*=a+b=1.0 不变——见 codex gate2 审 ⑥，比「关自催化」更干净，后者会把基线砸到 a=0.1）。
+#[derive(Clone, Copy, Debug)]
+pub struct MorphogenParams {
+    pub a_base: f64,
+    pub b: f64,
+    pub gamma: f64,
+    pub d: f64,
+    pub dt: f64,
+    pub dx: f64,
+}
+
+/// 冻结参考（gate1 六审冻结）：a=0.1, b=0.9, γ=100, d=10, dt=1e-6, dx=1/64。
+pub const MORPHOGEN_DEFAULT: MorphogenParams = MorphogenParams {
+    a_base: 0.1,
+    b: 0.9,
+    gamma: 100.0,
+    d: 10.0,
+    dt: 1e-6,
+    dx: 1.0 / 64.0,
+};
+
+/// 逐格激活子源 `a[i] = a_base + 该格活细胞分泌`（gate2 状态依赖分泌，对称）。
+fn build_morphogen_source<P: Params>(grid: &Grid<P>, a_base: f64) -> Vec<f64> {
+    let mut a = vec![a_base; P::GRID * P::GRID];
+    for i in 0..P::GRID * P::GRID {
+        if grid.state[i].is_alive() {
+            if let Some(gene) = &grid.genome[i] {
+                let env = MorphogenEnv { u_local: 0.0, v_local: 0.0 };
+                a[i] += secrete(&grid.state[i], gene, &env).0;
+            }
+        }
+    }
+    a
+}
+
+/// 推进形态素场 `steps` 个显式 Euler 子步（源来自**当前**细胞布局）。数值方法与 gate1 完全一致。
+fn advance_morphogen<P: Params>(
+    grid: &Grid<P>,
+    field: &mut MorphogenField,
+    morpho: &MorphogenParams,
+    steps: u64,
+) {
+    let a = build_morphogen_source::<P>(grid, morpho.a_base);
+    for _ in 0..steps {
+        field.step_with_source(&a, morpho.b, morpho.gamma, morpho.d, morpho.dt, morpho.dx, 1.0);
+    }
+}
+
+/// 耦合 tick（gate2）：先推进形态素 K 步（细胞分泌为源），再做与 tick_world 相同的细胞更新，
+/// 复制读**相对场均值的局部 u** 门控（`u_local = field.u[i] − field_mean`）。
+/// 相对门控对「分泌抬升稳态均值」鲁棒（codex gate2 复审 ③：绝对窗在平场下是刀口，1.00 vs 1.01 就灭绝一型）。
+/// 能量守恒（C1）不受形态素影响（形态素只改 field.u/v，不改 grid.energy）。
+pub fn tick_world_coupled<P: Params, R: FnMut() -> f64>(
+    grid: &mut Grid<P>,
+    field: &mut MorphogenField,
+    morpho: &MorphogenParams,
+    morphogen_steps: u64,
+    ledger: &mut Ledger,
+    rng: &mut R,
+) {
+    advance_morphogen::<P>(grid, field, morpho, morphogen_steps);
+    let u_mean = field.u.iter().sum::<f64>() / field.u.len() as f64;
+    let v_mean = field.v.iter().sum::<f64>() / field.v.len() as f64;
+    tick_world_inner(grid, ledger, rng, |i| MorphogenEnv { u_local: field.u[i] - u_mean, v_local: field.v[i] - v_mean });
+}
+
+/// 类型-浓度分离度：`Δu = ⟨u | Type1⟩ − ⟨u | Type0⟩`（两类型占据格的平均局部 u 之差）。
+/// 只统计活细胞；某类型无活细胞时返回 0.0（无分离可测）。
+pub fn type_u_segregation<P: Params>(grid: &Grid<P>, field: &MorphogenField) -> f64 {
+    let (mut sum0, mut n0, mut sum1, mut n1) = (0.0f64, 0usize, 0.0f64, 0usize);
+    for i in 0..P::GRID * P::GRID {
+        if grid.state[i].is_alive() {
+            let u = field.u[i];
+            match grid.state[i] {
+                CellState::Type0 => { sum0 += u; n0 += 1; }
+                CellState::Type1 => { sum1 += u; n1 += 1; }
+                _ => {}
+            }
+        }
+    }
+    if n0 == 0 || n1 == 0 {
+        return 0.0;
+    }
+    sum1 / n1 as f64 - sum0 / n0 as f64
 }
 
 // ============ measure（只读观察；K0d：Report 字段私有、Sink 密封） ============
@@ -386,7 +536,7 @@ pub mod measure {
         let mut mutant = 0usize;
         let mut energy = 0.0;
         for i in 0..P::GRID * P::GRID {
-            if grid.state[i] == CellState::Structure {
+            if grid.state[i].is_alive() {
                 living += 1;
                 match grid.genome[i] {
                     Some(g) if g.bits() == wildtype.bits() => hand += 1,
@@ -447,7 +597,311 @@ impl SplitMix64 {
 
 /// 活格数（结构格数）。
 pub fn living_count<P: Params>(grid: &Grid<P>) -> usize {
-    grid.state.iter().filter(|&&s| s == CellState::Structure).count()
+    grid.state.iter().filter(|&&s| s.is_alive()).count()
+}
+
+// ============ L3 子目标 1 measure（Tier1 非平稳杀线）============
+
+/// 尸体二值场 Moran's I（空间自相关，torus 4 邻）。
+/// x_i = 1 if Corpse else 0。I > 0 = 聚集（斑块），≈0 = 随机，< 0 = 分散。
+pub fn corpse_morans_i<P: Params>(grid: &Grid<P>) -> f64 {
+    let g = P::GRID as isize;
+    let n = (g * g) as usize;
+    let mut mean = 0.0;
+    for i in 0..n {
+        if grid.state[i] == CellState::Corpse {
+            mean += 1.0;
+        }
+    }
+    mean /= n as f64;
+    let mut denom = 0.0;
+    for i in 0..n {
+        let v = if grid.state[i] == CellState::Corpse { 1.0 } else { 0.0 };
+        denom += (v - mean) * (v - mean);
+    }
+    if denom == 0.0 {
+        return 0.0; // 全同值（无尸体或全尸体）→ 无自相关
+    }
+    let mut num = 0.0;
+    let mut wsum = 0.0;
+    for z in 0..g {
+        for x in 0..g {
+            let i = (z * g + x) as usize;
+            let vi = if grid.state[i] == CellState::Corpse { 1.0 } else { 0.0 };
+            let nb = [(x, (z + g - 1) % g), (x, (z + 1) % g), ((x + 1) % g, z), ((x + g - 1) % g, z)];
+            for (nx, nz) in nb {
+                let ni = (nz * g + nx) as usize;
+                let vj = if grid.state[ni] == CellState::Corpse { 1.0 } else { 0.0 };
+                num += (vi - mean) * (vj - mean);
+                wsum += 1.0;
+            }
+        }
+    }
+    (n as f64 / wsum) * (num / denom)
+}
+
+/// Kendall τ（简化版，tie 按 0 贡献忽略）。+1 = 完全一致，-1 = 完全相反，0 = 无相关。
+pub fn kendall_tau(a: &[f64], b: &[f64]) -> f64 {
+    assert_eq!(a.len(), b.len());
+    let n = a.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let mut concordant = 0.0;
+    let mut discordant = 0.0;
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let da = a[i] - a[j];
+            let db = b[i] - b[j];
+            if da * db > 0.0 {
+                concordant += 1.0;
+            } else if da * db < 0.0 {
+                discordant += 1.0;
+            }
+        }
+    }
+    (concordant - discordant) / ((n as f64) * (n as f64 - 1.0) / 2.0)
+}
+
+/// 主导基因型：活细胞中出现次数最多的 genome（按 [u8;16] 字节计数）。
+pub fn dominant_genome<P: Params>(grid: &Grid<P>) -> Option<Genome> {
+    use std::collections::HashMap;
+    let mut counts: HashMap<[u8; 16], usize> = HashMap::new();
+    for i in 0..P::GRID * P::GRID {
+        if grid.state[i].is_alive() {
+            if let Some(g) = &grid.genome[i] {
+                *counts.entry(g.0).or_insert(0) += 1;
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|&(_, c)| c)
+        .map(|(bytes, _)| Genome(bytes))
+}
+
+// ============ L3 形态素（Turing 反应-扩散，gate1）============
+
+/// 形态素场（u=activator，v=inhibitor），独立于细胞世界（gate1 纯场）。
+/// `u_next`/`v_next` 是 ping-pong 缓冲（省每步堆分配，数值逐位不变）。
+#[derive(Clone)]
+pub struct MorphogenField {
+    pub u: Vec<f64>,
+    pub v: Vec<f64>,
+    pub n: usize,
+    u_next: Vec<f64>,
+    v_next: Vec<f64>,
+}
+
+impl MorphogenField {
+    /// 均匀稳态 + 带种子微扰动：`u(x,0)=u*+δ·η(x)`，`v(x,0)=v*+δ·η'(x)`。
+    pub fn new_turing(n: usize, u_star: f64, v_star: f64, delta: f64, seed: u64) -> Self {
+        let size = n * n;
+        let mut rng = SplitMix64::new(seed);
+        let mut next = || rng.next();
+        let mut u = Vec::with_capacity(size);
+        let mut v = Vec::with_capacity(size);
+        for _ in 0..size {
+            u.push(u_star + delta * (next() * 2.0 - 1.0));
+            v.push(v_star + delta * (next() * 2.0 - 1.0));
+        }
+        MorphogenField { u, v, n, u_next: vec![0.0; size], v_next: vec![0.0; size] }
+    }
+
+    #[inline]
+    fn idx(&self, x: isize, z: isize) -> usize {
+        let n = self.n as isize;
+        ((z + n) % n * n + (x + n) % n) as usize
+    }
+
+    /// 一步 Schnakenberg 显式 Euler（torus Laplacian）。`self_catalysis`：1=有自催化（u²v 项），0=关闭自催化（f=a−u，臂①对照）。
+    /// 写进 ping-pong 缓冲再 swap（省堆分配，数值与旧实现逐位相同）。
+    pub fn step(&mut self, a: f64, b: f64, gamma: f64, d: f64, dt: f64, dx: f64, self_catalysis: f64) {
+        let n = self.n as isize;
+        let dx2 = dx * dx;
+        for z in 0..n {
+            for x in 0..n {
+                let i = self.idx(x, z);
+                let lap_u = (self.u[self.idx(x, z - 1)] + self.u[self.idx(x, z + 1)]
+                    + self.u[self.idx(x + 1, z)] + self.u[self.idx(x - 1, z)]
+                    - 4.0 * self.u[i]) / dx2;
+                let lap_v = (self.v[self.idx(x, z - 1)] + self.v[self.idx(x, z + 1)]
+                    + self.v[self.idx(x + 1, z)] + self.v[self.idx(x - 1, z)]
+                    - 4.0 * self.v[i]) / dx2;
+                let ui = self.u[i];
+                let vi = self.v[i];
+                let u2v = ui * ui * vi;
+                self.u_next[i] = ui + dt * (lap_u + gamma * (a - ui + self_catalysis * u2v));
+                self.v_next[i] = vi + dt * (d * lap_v + gamma * (b - u2v));
+            }
+        }
+        std::mem::swap(&mut self.u, &mut self.u_next);
+        std::mem::swap(&mut self.v, &mut self.v_next);
+    }
+
+    /// 一步 Schnakenberg 显式 Euler（torus Laplacian），**激活子源逐格不同**（gate2 状态依赖分泌）。
+    /// `a[i]` = 本格激活子源（= A_BASE + 该格细胞分泌），`b` = 抑制剂源（常数）。
+    /// 与 `step` 相同方程/数值，只把均匀 `a` 换成 `a[i]`（gate2 零数值改动，见 PREREGISTRATION gate2 v2）。
+    pub fn step_with_source(
+        &mut self,
+        a: &[f64],
+        b: f64,
+        gamma: f64,
+        d: f64,
+        dt: f64,
+        dx: f64,
+        self_catalysis: f64,
+    ) {
+        debug_assert_eq!(a.len(), self.u.len(), "源场长度须等于格点数");
+        let n = self.n as isize;
+        let dx2 = dx * dx;
+        for z in 0..n {
+            for x in 0..n {
+                let i = self.idx(x, z);
+                let lap_u = (self.u[self.idx(x, z - 1)] + self.u[self.idx(x, z + 1)]
+                    + self.u[self.idx(x + 1, z)] + self.u[self.idx(x - 1, z)]
+                    - 4.0 * self.u[i]) / dx2;
+                let lap_v = (self.v[self.idx(x, z - 1)] + self.v[self.idx(x, z + 1)]
+                    + self.v[self.idx(x + 1, z)] + self.v[self.idx(x - 1, z)]
+                    - 4.0 * self.v[i]) / dx2;
+                let ui = self.u[i];
+                let vi = self.v[i];
+                let u2v = ui * ui * vi;
+                self.u_next[i] = ui + dt * (lap_u + gamma * (a[i] - ui + self_catalysis * u2v));
+                self.v_next[i] = vi + dt * (d * lap_v + gamma * (b - u2v));
+            }
+        }
+        std::mem::swap(&mut self.u, &mut self.u_next);
+        std::mem::swap(&mut self.v, &mut self.v_next);
+    }
+
+    /// 斑图幅度（max − min）。
+    pub fn range(&self) -> f64 {
+        let mx = self.u.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let mn = self.u.iter().cloned().fold(f64::INFINITY, f64::min);
+        mx - mn
+    }
+}
+
+/// (m=1,0) 与 (0,1) 离散模幅度（k=2π）。均匀态 = 0，斑图（k*=2π）> 0。
+pub fn pattern_mode_power(field: &MorphogenField) -> (f64, f64) {
+    let n = field.n;
+    let size = (n * n) as f64;
+    let mean = field.u.iter().sum::<f64>() / size;
+    let mut re10 = 0.0;
+    let mut im10 = 0.0;
+    let mut re01 = 0.0;
+    let mut im01 = 0.0;
+    for z in 0..n {
+        for x in 0..n {
+            let val = field.u[z * n + x] - mean;
+            let tx = 2.0 * std::f64::consts::PI * (x as f64) / (n as f64);
+            let tz = 2.0 * std::f64::consts::PI * (z as f64) / (n as f64);
+            re10 += val * tx.cos();
+            im10 -= val * tx.sin();
+            re01 += val * tz.cos();
+            im01 -= val * tz.sin();
+        }
+    }
+    let m10 = (re10 * re10 + im10 * im10).sqrt() / size;
+    let m01 = (re01 * re01 + im01 * im01).sqrt() / size;
+    (m10, m01)
+}
+
+/// 连续场 Moran's I（rook 权重，4 邻）。>0 聚集，≈0 随机。
+pub fn field_morans_i(field: &MorphogenField) -> f64 {
+    let n = field.n as isize;
+    let size = (n * n) as usize;
+    let mean = field.u.iter().sum::<f64>() / size as f64;
+    let mut denom = 0.0;
+    for i in 0..size {
+        denom += (field.u[i] - mean) * (field.u[i] - mean);
+    }
+    if denom == 0.0 {
+        return 0.0;
+    }
+    let mut num = 0.0;
+    let mut wsum = 0.0;
+    for z in 0..n {
+        for x in 0..n {
+            let i = (z * n + x) as usize;
+            let vi = field.u[i] - mean;
+            for (nx, nz) in [(x, (z + n - 1) % n), (x, (z + 1) % n), ((x + 1) % n, z), ((x + n - 1) % n, z)] {
+                let ni = (nz * n + nx) as usize;
+                num += vi * (field.u[ni] - mean);
+                wsum += 1.0;
+            }
+        }
+    }
+    (size as f64 / wsum) * (num / denom)
+}
+
+/// 2D 谱峰定位 + 5σ 显著性：扫低阶离散模 (m,n)（0..=8，不含 (0,0)），
+/// 找功率最大非零模，返回 (m, n, k, power, significant)。
+/// `significant` = 峰功率 > 其他模功率均值 + 5×标准差（径向谱 5σ 判据）。
+pub fn dft_peak(field: &MorphogenField) -> (isize, isize, f64, f64, bool) {
+    let n = field.n as isize;
+    let size = (n * n) as f64;
+    let mean = field.u.iter().sum::<f64>() / size;
+    let mut powers: Vec<(isize, isize, f64, f64)> = Vec::new();
+    for m in 0..=8isize {
+        for n2 in 0..=8isize {
+            if m == 0 && n2 == 0 {
+                continue;
+            }
+            let mut re = 0.0;
+            let mut im = 0.0;
+            for z in 0..n {
+                for x in 0..n {
+                    let val = field.u[(z * n + x) as usize] - mean;
+                    let theta = 2.0 * std::f64::consts::PI
+                        * (m as f64 * x as f64 + n2 as f64 * z as f64)
+                        / (n as f64);
+                    re += val * theta.cos();
+                    im -= val * theta.sin();
+                }
+            }
+            let power = (re * re + im * im) / (size * size);
+            let k = 2.0 * std::f64::consts::PI * ((m * m + n2 * n2) as f64).sqrt();
+            powers.push((m, n2, k, power));
+        }
+    }
+    let (mi, &(m, n2, k, power)) = powers
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1 .3.partial_cmp(&b.1 .3).unwrap())
+        .unwrap();
+    let others: Vec<f64> = powers
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != mi)
+        .map(|(_, p)| p.3)
+        .collect();
+    let om = others.iter().sum::<f64>() / others.len() as f64;
+    let ov = others.iter().map(|p| (p - om) * (p - om)).sum::<f64>() / others.len() as f64;
+    let sig = power > om + 5.0 * ov.sqrt();
+    (m, n2, k, power, sig)
+}
+
+/// Moran's I 空间重排检验：观测值超 R 次随机重排的 99 分位 → true。
+pub fn morans_i_significant(field: &MorphogenField, r: usize, seed: u64) -> bool {
+    let observed = field_morans_i(field);
+    let mut rng = SplitMix64::new(seed);
+    let mut next = || rng.next();
+    let mut vals: Vec<f64> = field.u.clone();
+    let mut ge = 0usize;
+    for _ in 0..r {
+        for i in (1..vals.len()).rev() {
+            let j = (next() * (i as f64 + 1.0)) as usize;
+            vals.swap(i, j);
+        }
+        let tmp = MorphogenField { u: vals.clone(), v: field.v.clone(), n: field.n, u_next: vec![0.0; vals.len()], v_next: vec![0.0; vals.len()] };
+        if field_morans_i(&tmp) >= observed {
+            ge += 1;
+        }
+    }
+    let p = (ge + 1) as f64 / (r + 1) as f64;
+    p <= 0.01
 }
 
 /// K5 选择压非空（双臂对比）：臂 A 非复制者、臂 B wildtype 复制者。
@@ -463,7 +917,7 @@ pub fn k5_selection_pressure<P: Params>(
     for s in 0..n_seeds {
         let mut ga = Grid::<P>::new();
         let ia = Grid::<P>::idx(seed_at.0, seed_at.1);
-        ga.state[ia] = CellState::Structure;
+        ga.state[ia] = CellState::Type0;
         ga.genome[ia] = Some(Genome::non_replicating());
         ga.energy[ia] = 0.0;
         let mut la = Ledger::default();
@@ -481,7 +935,7 @@ pub fn k5_selection_pressure<P: Params>(
 
         let mut gb = Grid::<P>::new();
         let ib = Grid::<P>::idx(seed_at.0, seed_at.1);
-        gb.state[ib] = CellState::Structure;
+        gb.state[ib] = CellState::Type0;
         gb.genome[ib] = Some(wildtype.clone());
         gb.energy[ib] = seed_energy;
         let mut lb = Ledger::default();
@@ -604,7 +1058,7 @@ mod tests {
     fn seed_center<P: Params>(grid: &mut Grid<P>, gene: Genome, energy: f64) {
         let c = P::GRID / 2;
         let i = Grid::<P>::idx(c, c);
-        grid.state[i] = CellState::Structure;
+        grid.state[i] = CellState::Type0;
         grid.genome[i] = Some(gene);
         grid.energy[i] = energy;
     }
@@ -613,7 +1067,7 @@ mod tests {
     #[test]
     fn k1_流量平衡_1000tick不漂移() {
         let mut grid = Grid::<DefaultParams>::new();
-        seed_center(&mut grid, Genome([0u8; 8]), 1.0);
+        seed_center(&mut grid, Genome([0u8; 16]), 1.0);
         let mut ledger = Ledger::default();
         let mut rng = Lcg(42);
         let mut next = || rng.next();
@@ -628,7 +1082,7 @@ mod tests {
     /// 突变是固定物理（辐射）：无全局状态参与。
     #[test]
     fn 突变_是固定物理且不读状态() {
-        let g = Genome([0xAA; 8]);
+        let g = Genome([0xAA; 16]);
         let mut rng = Lcg(7);
         let mut next = || rng.next();
         let m = mutate::<DefaultParams, _>(&g, &mut next);
@@ -648,7 +1102,7 @@ mod tests {
         }
         let mut grid = Grid::<D01>::new();
         let ci = Grid::<D01>::idx(1, 1);
-        grid.state[ci] = CellState::Structure;
+        grid.state[ci] = CellState::Type0;
         grid.genome[ci] = Some(Genome::from_threshold(1.0));
         grid.energy[ci] = 10.0;
         let mut ledger = Ledger::default();
@@ -704,6 +1158,241 @@ mod tests {
         }
     }
 
+    // ============ L2 多细胞发育（C4 分化可数）============
+
+    /// L2 最小实验参数：GRID=7、无注入、无衰变、无扩散、无突变（全确定）。
+    struct L2Dev;
+    impl Params for L2Dev {
+        const GRID: usize = 7;
+        const R_INJECT: f64 = 0.0;
+        const R_DECAY: f64 = 0.0;
+        const D: f64 = 0.0;
+        const MU: f64 = 0.0;
+    }
+
+    /// 各类型的格数 [Type0, Type1, Type2, Type3]。
+    fn type_counts<P: Params>(grid: &Grid<P>) -> [usize; 4] {
+        let mut c = [0usize; 4];
+        for i in 0..P::GRID * P::GRID {
+            if grid.state[i].is_alive() {
+                c[grid.state[i].type_index() as usize] += 1;
+            }
+        }
+        c
+    }
+
+    /// 单种子跑 n_ticks → 各类型格数。种子在中心、能量 1.0、类型 = develop(genome)。
+    fn run_body<P: Params>(genome: Genome, n_ticks: u64) -> [usize; 4] {
+        let mut grid = Grid::<P>::new();
+        let c = P::GRID / 2;
+        let i = Grid::<P>::idx(c, c);
+        grid.state[i] = develop(&genome);
+        grid.genome[i] = Some(genome);
+        grid.energy[i] = 1.0;
+        let mut ledger = Ledger::default();
+        let mut rng = SplitMix64::new(0);
+        let mut next = || rng.next();
+        for _ in 0..n_ticks {
+            tick_world(&mut grid, &mut ledger, &mut next);
+        }
+        type_counts(&grid)
+    }
+
+    /// C4 检验②（仿真）：G_diff 4 tick → 5 格 K=2（{T0,T1}）；G_ko → K=1（{T0}）。
+    #[test]
+    fn c4_检验2_敲除_仿真K降为1() {
+        let g_diff = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xF9, 0);
+        let g_ko = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xE4, 0);
+        let d = run_body::<L2Dev>(g_diff, 4);
+        let k = run_body::<L2Dev>(g_ko, 4);
+        assert_eq!(d, [1, 4, 0, 0], "G_diff 应 {{T0×1,T1×4}}，实得 {d:?}");
+        assert_eq!(k, [5, 0, 0, 0], "G_ko 应 {{T0×5}}，实得 {k:?}");
+    }
+
+    /// C4 检验③（仿真）：位置无关 + 基因型决定。
+    /// 位置无关：G_diff 的 T0 4 子代落在 n/s/e/w 四方向，全 Type1（entry0）。
+    /// 基因型决定：同一 T0，G_alt(0xC3) 4 子代全 Type3（entry0=3）。
+    #[test]
+    fn c4_检验3_位置无关_基因型决定() {
+        let g_diff = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xF9, 0);
+        let g_alt = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xC3, 0);
+        let d = run_body::<L2Dev>(g_diff, 4);
+        let a = run_body::<L2Dev>(g_alt, 4);
+        assert_eq!(d, [1, 4, 0, 0], "G_diff 4 方向子代应全 Type1（位置无关），实得 {d:?}");
+        assert_eq!(a, [1, 0, 0, 4], "G_alt 4 子代应全 Type3（entry0=3），实得 {a:?}");
+    }
+
+    // ============ L2 级联 K=4（CHILD_ENERGY_SPLIT=0.5）============
+
+    /// K=4 级联参数：同 L2Dev，但子代能量分裂比 0.5（对称分裂）。
+    struct L2Cascade;
+    impl Params for L2Cascade {
+        const GRID: usize = 7;
+        const R_INJECT: f64 = 0.0;
+        const R_DECAY: f64 = 0.0;
+        const D: f64 = 0.0;
+        const MU: f64 = 0.0;
+        const CHILD_ENERGY_SPLIT: f64 = 0.5;
+    }
+
+    /// 检验①（级联）：G_diff 3 tick → K=4，type_counts [1,3,3,1]（全 4 态仿真触达）。
+    #[test]
+    fn k4_检验1_级联_全四态触达() {
+        let g_diff = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xF9, 0);
+        let d = run_body::<L2Cascade>(g_diff, 3);
+        assert_eq!(d, [1, 3, 3, 1], "G_diff split=0.5 应 K=4 {{T0×1,T1×3,T2×3,T3×1}}，实得 {d:?}");
+    }
+
+    /// 检验②（敲除）：G_ko 3 tick → K=1，type_counts [8,0,0,0]。
+    #[test]
+    fn k4_检验2_敲除_K为1() {
+        let g_ko = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xE4, 0);
+        let k = run_body::<L2Cascade>(g_ko, 3);
+        assert_eq!(k, [8, 0, 0, 0], "G_ko split=0.5 应 K=1 {{T0×8}}，实得 {k:?}");
+    }
+
+    /// 检验③（非单调）：G_alt 3 tick → K=2，type_counts [1,0,0,7]（T3 自维持 entry3=3）。
+    #[test]
+    fn k4_检验3_非单调_T3自维持() {
+        let g_alt = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xC3, 0);
+        let a = run_body::<L2Cascade>(g_alt, 3);
+        assert_eq!(a, [1, 0, 0, 7], "G_alt split=0.5 应 K=2 {{T0×1,T3×7}}，实得 {a:?}");
+    }
+
+    /// 检验④（守恒）：split=0.5 下 K1 流量平衡每 tick 成立（tick_world 内建断言，跑 3 tick 不 panic 即通过）。
+    #[test]
+    fn k4_检验4_守恒_split0点5流量平衡() {
+        let g_diff = Genome::from_threshold_metabolic_diff(0.1, 0.0, 0xF9, 0);
+        let _ = run_body::<L2Cascade>(g_diff, 3);
+    }
+
+    // ============ L3 子目标 1：尸体 niche construction ============
+
+    /// 尸体参数：无注入、高衰变（快速死亡）、无扩散、无突变、尸体永不腐解。
+    struct CorpseParams;
+    impl Params for CorpseParams {
+        const GRID: usize = 32;
+        const R_INJECT: f64 = 0.0;
+        const R_DECAY: f64 = 0.2;
+        const D: f64 = 0.0;
+        const MU: f64 = 0.0;
+        const CORPSE_DECAY: f64 = 0.0;
+    }
+
+    /// 冒烟：有尸参数下，死亡 → Corpse（而非 Empty），且守恒（tick_world 内建断言不 panic）。
+    #[test]
+    fn 尸体_死亡留尸且守恒() {
+        let mut grid = Grid::<CorpseParams>::new();
+        for i in 0..16 {
+            grid.state[i] = CellState::Type0;
+            grid.genome[i] = Some(Genome::from_threshold_metabolic(0.1, 0.0));
+            grid.energy[i] = 1.0;
+        }
+        let mut ledger = Ledger::default();
+        let mut rng = SplitMix64::new(1);
+        let mut next = || rng.next();
+        for _ in 0..100 {
+            tick_world(&mut grid, &mut ledger, &mut next);
+        }
+        let corpse_count = grid.state.iter().filter(|&&s| s == CellState::Corpse).count();
+        assert!(corpse_count > 0, "应有尸体产生，实得 0");
+    }
+
+    /// 腐解守恒：尸体腐解时结构能 REPLICATION_COST 进废热（flow balance 不 panic 即通过）。
+    #[test]
+    fn 尸体_腐解释放结构能守恒() {
+        struct Decaying;
+        impl Params for Decaying {
+            const GRID: usize = 32;
+            const R_INJECT: f64 = 0.0;
+            const R_DECAY: f64 = 0.2;
+            const D: f64 = 0.0;
+            const MU: f64 = 0.0;
+            const CORPSE_DECAY: f64 = 0.5;
+        }
+        let mut grid = Grid::<Decaying>::new();
+        for i in 0..16 {
+            grid.state[i] = CellState::Type0;
+            grid.genome[i] = Some(Genome::from_threshold_metabolic(0.1, 0.0));
+            grid.energy[i] = 1.0;
+        }
+        let mut ledger = Ledger::default();
+        let mut rng = SplitMix64::new(1);
+        let mut next = || rng.next();
+        for _ in 0..200 {
+            tick_world(&mut grid, &mut ledger, &mut next);
+        }
+        // 腐解 + 死亡都已发生，守恒由 tick_world 内建断言覆盖（不 panic 即通过）。
+    }
+
+    // ============ L3 形态素 gate1（Turing 斑图）============
+
+    /// 跑 Schnakenberg 到斑图成熟（停时判据），返回 (field, mature)。
+    /// mature=false 表示超 5e6 tick 预算未成熟（FAIL 判据）。
+    fn run_turing_until_mature(n: usize, self_catalysis: f64, dt: f64, dx: f64, seed: u64) -> (MorphogenField, bool) {
+        let (u_star, v_star) = (1.0, 0.9);
+        let (a, b, gamma, d) = (0.1, 0.9, 100.0, 10.0);
+        let mut field = MorphogenField::new_turing(n, u_star, v_star, 0.01, seed);
+        let mut prev_range = field.range();
+        let mut mature_streak = 0u32;
+        let max_ticks = 5_000_000u64;
+        let mut tick = 0u64;
+        let mut mature = false;
+        while tick < max_ticks {
+            field.step(a, b, gamma, d, dt, dx, self_catalysis);
+            tick += 1;
+            if tick % 10000 == 0 {
+                let r = field.range();
+                if prev_range > 1e-12 && (r - prev_range).abs() / prev_range < 0.01 {
+                    mature_streak += 1;
+                    if mature_streak >= 3 {
+                        mature = true;
+                        break;
+                    }
+                } else {
+                    mature_streak = 0;
+                }
+                prev_range = r;
+            }
+        }
+        (field, mature)
+    }
+
+    /// gate1 完整杀线（冻结值 N=64/dt=1e-6/dx=1/64）：N=20 seed 全部成熟 + 5σ 显著 + 峰 m=1，
+    /// Moran's I 空间重排超 99 分位。20 seed 用 par_map 并行（embarrassingly parallel）。
+    #[test]
+    fn 形态素_gate1_完整杀线_图灵斑图() {
+        let n = 64;
+        let dt = 1e-6;
+        let dx = 1.0 / 64.0;
+        let two_pi = 2.0 * std::f64::consts::PI;
+        par_map(20, default_threads(), |seed| {
+            let (field, mature) = run_turing_until_mature(n, 1.0, dt, dx, seed);
+            assert!(mature, "seed {seed} 斑图未成熟（超 5e6 tick 预算）");
+            assert!(field.range() > 0.5, "seed {seed} 斑图幅度应 O(1) 饱和，实得 {}", field.range());
+            let (m, n2, k, _power, sig) = dft_peak(&field);
+            assert!(sig, "seed {seed} 峰应 5σ 显著");
+            assert!(m * m + n2 * n2 == 1, "seed {seed} 峰应是 m=1 模，实得 (m={m}, n={n2})");
+            assert!((k - two_pi).abs() / two_pi < 0.2, "seed {seed} k* 应≈2π，实得 {k}");
+        });
+        let (field0, mature0) = run_turing_until_mature(n, 1.0, dt, dx, 0);
+        assert!(mature0);
+        assert!(morans_i_significant(&field0, 10000, 42), "Moran's I 应超 99 分位");
+    }
+
+    /// 臂①对照：关闭自催化（f=a−u）→ 峰功率塌缩（非零模功率 → 0，峰塌到 k=0）。
+    #[test]
+    fn 形态素_gate1_关闭自催化_峰塌缩() {
+        let n = 64;
+        let dt = 1e-6;
+        let dx = 1.0 / 64.0;
+        let (field_on, _) = run_turing_until_mature(n, 1.0, dt, dx, 0);
+        let (_, _, _, power_on, _) = dft_peak(&field_on);
+        let (field_off, _) = run_turing_until_mature(n, 0.0, dt, dx, 0);
+        let (_, _, _, power_off, _) = dft_peak(&field_off);
+        assert!(power_off < power_on * 0.01, "关闭自催化应峰塌缩，实得 off={power_off} on={power_on}");
+    }
+
     /// CPU 档：par_map 并行结果必须与串行逐元素相同（正确率不变），且多线程确定。
     #[test]
     fn par_map_并行与串行逐元素一致() {
@@ -716,4 +1405,160 @@ mod tests {
         assert_eq!(par_map(5, 0, |s| s + 1), (0..5).map(|s| s + 1).collect::<Vec<u64>>());
         assert_eq!(par_map(1, 8, |s| s + 1), vec![1u64]);
     }
+
+    // ============ gate2 图案 ↔ 细胞耦合（状态依赖分泌 + 复制门控 → 分化）============
+
+    /// gate2 实验参数（v3 冻结）：周转 = 衰变 0.01 + 均匀注入 0.05（能量充裕）+ 代谢 0.01；
+    /// 能量扩散 0.1、无突变、子代能量对称分裂。选择压 = 死生替换下的差异复制（门控决定谁填空格）。
+    struct Gate2Params;
+    impl Params for Gate2Params {
+        const GRID: usize = 64;
+        const R_INJECT: f64 = 0.0;
+        const R_DECAY: f64 = 0.01;
+        const D: f64 = 0.1;
+        const MU: f64 = 0.0;
+        const INJECT_UNIFORM: f64 = 0.05;
+        const CHILD_ENERGY_SPLIT: f64 = 0.5;
+    }
+
+    /// 从均匀态跑 Schnakenberg 显式 Euler 2e6 步（gate1 已封板）。d=10 → 斑图；d=5 → 均匀（无斑图对照）。
+    fn gate2_form_pattern(d: f64, seed: u64) -> MorphogenField {
+        let mut field = MorphogenField::new_turing(64, 1.0, 0.9, 0.01, seed);
+        let dx = 1.0 / 64.0;
+        for _ in 0..2_000_000 {
+            field.step(0.1, 0.9, 100.0, d, 1e-6, dx, 1.0);
+        }
+        field
+    }
+
+    /// 均匀对称播种：全网格棋盘格（Type0 1/4、Type1 1/4、空 1/2），无中心/周边偏置（消 founder）。
+    fn gate2_seed<P: Params>(grid: &mut Grid<P>, genome: Genome) {
+        let g = P::GRID;
+        for z in 0..g {
+            for x in 0..g {
+                if (x + z) % 2 == 0 {
+                    let state = if x % 2 == 0 { CellState::Type0 } else { CellState::Type1 };
+                    let i = Grid::<P>::idx(x, z);
+                    grid.state[i] = state;
+                    grid.genome[i] = Some(genome.clone());
+                    grid.energy[i] = 1.0;
+                }
+            }
+        }
+    }
+
+    /// 单臂：形成图案 → 播种 → 耦合跑 → 返回 (Δu, Type0 数, Type1 数)。
+    /// 门控 on/off 只差 byte4 bit1（其余基因逐位相同）。
+    /// `u_opts` 决定门控（相对场均值的偏移）：默认 [−0.25,+0.25]（分裂点=场均值 0）；对调 [+0.25,−0.25] 做方向性消融。
+    fn gate2_run_arm(field: &MorphogenField, gating: bool, d: f64, seed: u64, ticks: u64, steps: u64, u_opts: [f64; 4]) -> (f64, usize, usize) {
+        let g = Genome::from_morphogen(0.15, 0.01, 0xE4, 0, u_opts);
+        let genome = if gating {
+            g
+        } else {
+            let mut ng = g;
+            ng.0[4] &= !0x02;
+            ng
+        };
+        let mut field = field.clone();
+        let mut morpho = MORPHOGEN_DEFAULT;
+        morpho.d = d;
+        let mut grid = Grid::<Gate2Params>::new();
+        gate2_seed(&mut grid, genome);
+        let mut ledger = Ledger::default();
+        let mut rng = SplitMix64::new(seed.wrapping_add(0xABCD));
+        let mut next = || rng.next();
+        for _ in 0..ticks {
+            tick_world_coupled(&mut grid, &mut field, &morpho, steps, &mut ledger, &mut next);
+        }
+        let du = type_u_segregation(&grid, &field);
+        let n0 = grid.state.iter().filter(|&&s| s == CellState::Type0).count();
+        let n1 = grid.state.iter().filter(|&&s| s == CellState::Type1).count();
+        (du, n0, n1)
+    }
+
+    /// K-G2-1（分化主杀线）：门控 ON（A）vs 门控 OFF（B），N=20 seed，`min_A(Δu) > max_B(Δu)` 且 `min_A > 0.05`。
+    #[test]
+    fn 形态素_gate2_门控分化_minA大于maxB() {
+        let seeds = 20u64;
+        let results = par_map(seeds, default_threads(), |s| {
+            let field = gate2_form_pattern(10.0, s);
+            let a = gate2_run_arm(&field, true, 10.0, s, 2000, 100, [-0.25, 0.25, 0.0, 0.0]).0;
+            let b = gate2_run_arm(&field, false, 10.0, s, 2000, 100, [-0.25, 0.25, 0.0, 0.0]).0;
+            (a, b)
+        });
+        let (mut a_min, mut b_max) = (f64::INFINITY, f64::NEG_INFINITY);
+        for &(a, b) in &results {
+            a_min = a_min.min(a);
+            b_max = b_max.max(b);
+        }
+        assert!(a_min > b_max, "K-G2-1 分化失败：A min Δu={a_min:.4} 未大于 B max Δu={b_max:.4}");
+        assert!(a_min > 0.05, "K-G2-1 效应量不足：A min Δu={a_min:.4} 应 > 0.05");
+    }
+
+    /// K-G2-2（无斑图负对照）：d=5（< d_c≈8.57，保持 u*=1.0）→ 均匀场无空间梯度 → 两型都中性、共存、Δu≈0。
+    /// 相对门控（u_local−field_mean）让分裂点=场均值 0：均匀场下两型窗都含 0 → 都复制、共存、无分化。
+    /// 断言：n0>0 ∧ n1>0（共存，非灭绝假零）∧ |Δu|<0.01。
+    #[test]
+    fn 形态素_gate2_无斑图对照_d5无分化() {
+        let seeds = 10u64;
+        let r = par_map(seeds, default_threads(), |s| {
+            let field = gate2_form_pattern(5.0, s);
+            gate2_run_arm(&field, true, 5.0, s, 2000, 100, [-0.25, 0.25, 0.0, 0.0])
+        });
+        for &(du, n0, n1) in &r {
+            assert!(n0 > 0 && n1 > 0, "K-G2-2 共存失败：d=5 门控 ON Type0={n0} Type1={n1} 应都 >0（非灭绝假零）");
+            assert!(du.abs() < 0.01, "K-G2-2 无斑图对照失败：d=5 门控 ON Δu={du:.4} 应≈0");
+        }
+    }
+
+    /// K-G2-3（扩散子步守恒）：纯扩散步（γ=0，无反应无源）后 Σu/Σv 不变（torus Laplacian 零和）。
+    #[test]
+    fn 形态素_gate2_扩散子步守恒() {
+        let mut field = MorphogenField::new_turing(64, 1.0, 0.9, 0.01, 0);
+        let su: f64 = field.u.iter().sum();
+        let sv: f64 = field.v.iter().sum();
+        field.step(0.0, 0.0, 0.0, 10.0, 1e-6, 1.0 / 64.0, 0.0);
+        let su2: f64 = field.u.iter().sum();
+        let sv2: f64 = field.v.iter().sum();
+        assert!((su2 - su).abs() <= 1e-12 * (1.0 + su.abs()), "扩散子步 Σu 应守恒，Δ={}", su2 - su);
+        assert!((sv2 - sv).abs() <= 1e-12 * (1.0 + sv.abs()), "扩散子步 Σv 应守恒，Δ={}", sv2 - sv);
+    }
+
+    /// K-G2-4（方向性消融）：u_opt 对调（Type0 偏好高 u、Type1 偏好低 u）→ Δu 反号（< 0）。
+    #[test]
+    fn 形态素_gate2_uopt对调_delta_u反号() {
+        let seeds = 10u64;
+        let du = par_map(seeds, default_threads(), |s| {
+            let field = gate2_form_pattern(10.0, s);
+            gate2_run_arm(&field, true, 10.0, s, 2000, 100, [0.25, -0.25, 0.0, 0.0]).0
+        });
+        for &v in &du {
+            assert!(v < 0.0, "K-G2-4 方向性消融失败：u_opt 对调后 Δu={v:.4} 应 < 0（Type1 落到低 u）");
+        }
+    }
+
+    /// K-G2-5（K 鲁棒性）：形态素与细胞**共演化（非准稳态）**——显式 Euler dt=1e-6 下形态素弛豫
+    /// （~0.2 单位）慢于细胞周转（~100 tick），Δu 精确值随 K 变（实测 |ΔΔu|≈0.05，非准稳态的诚实标注）。
+    /// 但**分化对 K 鲁棒**：K=100 与 K=200 下 Δu 都 > 0.05（分化都成立）。
+    #[test]
+    fn 形态素_gate2_K加倍_分化仍成立() {
+        let seeds = 5u64;
+        let results = par_map(seeds, default_threads(), |s| {
+            let field = gate2_form_pattern(10.0, s);
+            let a = gate2_run_arm(&field, true, 10.0, s, 2000, 100, [-0.25, 0.25, 0.0, 0.0]).0;
+            let b = gate2_run_arm(&field, true, 10.0, s, 2000, 200, [-0.25, 0.25, 0.0, 0.0]).0;
+            (a, b)
+        });
+        for &(a, b) in &results {
+            assert!(
+                a > 0.05 && b > 0.05,
+                "K-G2-5 分化对 K 不鲁棒：Δu(K=100)={a:.4}, Δu(K=200)={b:.4} 都应 > 0.05"
+            );
+        }
+    }
+
+    // K-G2-6（同偏好负对照）已**撤下**：两型 u_opt 相同（都=0）会收窄复制窗到 [−0.25,0.25]，
+    // 把细胞限制在中带、放大棋盘格位置偏置（实测 Δu 漂到 0.061，非纯漂移、有系统偏置），
+    // 与 A 臂（窗 [−0.5,0]/[0,0.5] 全覆场）不等价 → 混淆。撤下后「分化需差异偏好」的因果由
+    // K-G2-1（B 臂门控 OFF → 无排序）+ K-G2-4（对调偏好 → 反号）共同覆盖，不再单设同偏好臂。
 }

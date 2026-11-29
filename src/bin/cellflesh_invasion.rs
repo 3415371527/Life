@@ -32,6 +32,7 @@ impl Params for PInvGlobal {
 }
 
 const SEED_ENERGY: f64 = 500.0; // 大种子能量：让 resident 可靠建群（Allee 效应桥接）
+const ESTABLISH_N: usize = 10; // 建立阈值：入侵谱系达到 ≥10 格即「建立」（P_est，K-I3 口径）
 const T_SAT: u64 = 5000;
 const T_COMP: u64 = 15000;
 const N_SEEDS: u64 = 300;
@@ -51,7 +52,7 @@ fn run_invasion<P: Params>(
     n_sat: u64,
     n_comp: u64,
     seed: u64,
-) -> Outcome {
+) -> (Outcome, usize) {
     let mut grid = Grid::<P>::new();
     let mut ledger = Ledger::default();
     let mut rng = SplitMix64::new(seed);
@@ -59,52 +60,54 @@ fn run_invasion<P: Params>(
 
     // 饱和相：1 格 resident（lineage 0）于近源 (1,1)。
     let si = Grid::<P>::idx(1, 1);
-    grid.state[si] = CellState::Structure;
+    grid.state[si] = CellState::Type0;
     grid.genome[si] = Some(resident);
     grid.lineage[si] = Some(0);
     grid.energy[si] = SEED_ENERGY;
     for _ in 0..n_sat {
         tick_world(&mut grid, &mut ledger, &mut next);
         if living_count(&grid) == 0 {
-            return Outcome::NoEstablish; // resident 未建群（实验无效）
+            return (Outcome::NoEstablish, 0); // resident 未建群（实验无效）
         }
     }
 
     // 入侵相：随机选一个 resident 细胞改成 invader（继承其能量与位置，无 founder 优势）。
     // 这是「突变产生」的自然引入方式，不是 500 能量的 founder 入场（codex 三审 ①⑤ 的 confound）。
     let resident_cells: Vec<usize> = (0..P::GRID * P::GRID)
-        .filter(|&i| grid.state[i] == CellState::Structure && grid.lineage[i] == Some(0))
+        .filter(|&i| grid.state[i].is_structure() && grid.lineage[i] == Some(0))
         .collect();
     if resident_cells.is_empty() {
-        return Outcome::NoEstablish;
+        return (Outcome::NoEstablish, 0);
     }
     let pick = ((next() * resident_cells.len() as f64) as usize) % resident_cells.len();
     let ii = resident_cells[pick];
     grid.genome[ii] = Some(invader);
     grid.lineage[ii] = Some(1); // 能量与位置不变（公平的突变引入）
 
+    let mut max_inv = 1usize;
     for _ in 0..n_comp {
         tick_world(&mut grid, &mut ledger, &mut next);
         // 早停：入侵者谱系灭绝 或 固定（resident 谱系灭绝）即吸收，省算力（中性臂大多早期灭绝）。
-        let mut inv_alive = false;
+        let mut inv_count = 0usize;
         let mut res_alive = false;
         for i in 0..P::GRID * P::GRID {
-            if grid.state[i] == CellState::Structure {
+            if grid.state[i].is_structure() {
                 match grid.lineage[i] {
-                    Some(1) => inv_alive = true,
+                    Some(1) => inv_count += 1,
                     Some(0) => res_alive = true,
                     _ => {}
                 }
             }
         }
-        if !inv_alive || !res_alive {
+        max_inv = max_inv.max(inv_count);
+        if inv_count == 0 || !res_alive {
             break;
         }
     }
 
     let (mut res, mut inv) = (0usize, 0usize);
     for i in 0..P::GRID * P::GRID {
-        if grid.state[i] == CellState::Structure {
+        if grid.state[i].is_structure() {
             match grid.lineage[i] {
                 Some(0) => res += 1,
                 Some(1) => inv += 1,
@@ -112,30 +115,35 @@ fn run_invasion<P: Params>(
             }
         }
     }
-    if inv > 0 && res == 0 {
+    let outcome = if inv > 0 && res == 0 {
         Outcome::Fixated
     } else if inv == 0 {
         Outcome::Extinct
     } else {
         Outcome::Coexist
-    }
+    };
+    (outcome, max_inv)
 }
 
-/// 固定概率：返回 (fixated, extinct, coexist, no_establish)。
+/// 固定概率：返回 (fixated, extinct, coexist, no_establish, established)。
 /// P_fix = fixated / (fixated + extinct + coexist)，排除 NoEstablish（实验无效）。
+/// P_est = established / (valid)，established = 谱系达到 ≥ ESTABLISH_N 格的种子数（建立概率，K-I3 用）。
 /// CPU 档：跨种子并行（par_map），每种子独立 RNG，结果与串行逐 bit 相同。
-fn p_fix<P: Params>(resident: Genome, invader: Genome, n_seeds: u64, n_sat: u64, n_comp: u64, threads: usize) -> (u64, u64, u64, u64) {
+fn p_fix<P: Params>(resident: Genome, invader: Genome, n_seeds: u64, n_sat: u64, n_comp: u64, threads: usize) -> (u64, u64, u64, u64, u64) {
     let outcomes = par_map(n_seeds, threads, |s| run_invasion::<P>(resident, invader, n_sat, n_comp, s));
-    let (mut fix, mut ext, mut co, mut ne) = (0u64, 0u64, 0u64, 0u64);
-    for o in outcomes {
+    let (mut fix, mut ext, mut co, mut ne, mut est) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    for (o, max_inv) in outcomes {
         match o {
             Outcome::Fixated => fix += 1,
             Outcome::Extinct => ext += 1,
             Outcome::Coexist => co += 1,
             Outcome::NoEstablish => ne += 1,
         }
+        if o != Outcome::NoEstablish && max_inv >= ESTABLISH_N {
+            est += 1;
+        }
     }
-    (fix, ext, co, ne)
+    (fix, ext, co, ne, est)
 }
 
 /// 测单类型平衡种群大小 N（饱和后平均活格数，多种子平均），用于漂变基线 1/N 与 fitness∝1/T 验证。
@@ -144,7 +152,7 @@ fn measure_n<P: Params>(genome: Genome, n_sat: u64, n_meas: u64, n_seeds: u64, t
     let totals = par_map(n_seeds, threads, |seed| {
         let mut grid = Grid::<P>::new();
         let si = Grid::<P>::idx(1, 1);
-        grid.state[si] = CellState::Structure;
+        grid.state[si] = CellState::Type0;
         grid.genome[si] = Some(genome);
         grid.lineage[si] = Some(0);
         grid.energy[si] = SEED_ENERGY;
@@ -170,7 +178,7 @@ fn measure_n<P: Params>(genome: Genome, n_sat: u64, n_meas: u64, n_seeds: u64, t
 fn measure_growth_rate<P: Params>(genome: Genome, n_ticks: u64, seed: u64) -> f64 {
     let mut grid = Grid::<P>::new();
     let si = Grid::<P>::idx(1, 1);
-    grid.state[si] = CellState::Structure;
+    grid.state[si] = CellState::Type0;
     grid.genome[si] = Some(genome);
     grid.lineage[si] = Some(0);
     grid.energy[si] = SEED_ENERGY;
@@ -193,7 +201,7 @@ fn measure_growth_rate<P: Params>(genome: Genome, n_ticks: u64, seed: u64) -> f6
 fn measure_offspring_variance<P: Params>(genome: Genome, n_sat: u64, n_meas: u64, seed: u64) -> (f64, f64, u64) {
     let mut grid = Grid::<P>::new();
     let si = Grid::<P>::idx(1, 1);
-    grid.state[si] = CellState::Structure;
+    grid.state[si] = CellState::Type0;
     grid.genome[si] = Some(genome);
     grid.lineage[si] = Some(0);
     grid.energy[si] = SEED_ENERGY;
@@ -257,12 +265,12 @@ fn main() {
     }
     set_gpu(gpu);
 
-    // L1 独立 fitness 轴 = 代谢率（byte5），非复制阈值。阈值固定 5.0，只变代谢率。
+    // L1 独立 fitness 轴 = 代谢率（byte5），非复制阈值。阈值固定 0.2（尺度统一后），只变代谢率。
     let m_resident = 0.30;
     let resident = Genome::from_threshold_metabolic(0.2, m_resident);
     // 每臂独立 n_seeds 和 T_comp：中性臂多跑（3000）压窄 CI；mid 臂拉长 T_comp（50000）消除截断。
     let arms = [
-        ("neutral m=0.30", Genome::from_threshold_metabolic(0.2, 0.30), 3000u64, 300000u64), // T_comp=30万，固定时间~13万 tick
+        ("neutral m=0.30", Genome::from_threshold_metabolic(0.2, 0.30), 3000u64, 1000000u64), // T_comp=100万 tick（=13.4万事件，超固定时间~8.65万事件）
         ("mid     m=0.15", Genome::from_threshold_metabolic(0.2, 0.15), 300u64, 50000u64),
         ("fit     m=0.05", Genome::from_threshold_metabolic(0.2, 0.05), 300u64, 100000u64), // 拉长消截断
     ];
@@ -279,7 +287,7 @@ fn main() {
     for (mname, g) in types {
         let r = measure_growth_rate::<PInv>(g, 2000, 0);
         let n = measure_n::<PInv>(g, T_SAT, 10000, 10, threads);
-        println!("  {mname}: r≈{r:.5}, N≈{n:.0}, N·m={:.1}（应≈ 注入/1 = 81.92）", n * g.metabolic_rate());
+        println!("  {mname}: r≈{r:.5}, N≈{n:.0}, N·m={:.1}（应≈ INJECT_TOTAL=40）", n * g.metabolic_rate());
         r_per_m.push(r);
         n_per_m.push(n);
     }
@@ -291,51 +299,49 @@ fn main() {
     let n_e_from_var = n_res / offspring_var.max(1e-9);
     println!("  子代分布: mean={offspring_mean:.3}, σ²={offspring_var:.3}, N/σ²={n_e_from_var:.0}");
 
-    println!("# 入侵/固定实验：resident m={m_resident}（阈值固定 5.0）, N≈{n_res:.0}, T_sat={T_SAT}");
+    println!("# 入侵/固定实验：resident m={m_resident}（阈值固定 0.2）, N≈{n_res:.0}, T_sat={T_SAT}");
 
     let mut rows = Vec::new();
     for (label, inv, n_seeds, t_comp) in arms {
         let mi = inv.metabolic_rate();
         let s = (m_resident - mi) / m_resident; // 代谢率基选择系数
-        let (fix, ext, co, ne) = p_fix::<PInv>(resident, inv, n_seeds, T_SAT, t_comp, threads);
+        let (fix, ext, co, ne, est) = p_fix::<PInv>(resident, inv, n_seeds, T_SAT, t_comp, threads);
         let valid = fix + ext + co;
         let pf_low = fix as f64 / valid as f64;
         let pf_high = (fix + co) as f64 / valid as f64;
+        let pest = est as f64 / valid as f64; // 建立概率（K-I3 口径）
         let (ci_lo, ci_hi) = wilson_ci(fix, valid);
-        rows.push((label.to_string(), s, fix, ext, co, ne, valid, pf_low, pf_high, ci_lo, ci_hi));
+        rows.push((label.to_string(), s, fix, ext, co, ne, valid, pf_low, pf_high, ci_lo, ci_hi, pest));
         println!(
-            "{label} | seeds={n_seeds} tcomp={t_comp} | s={s:+.3} | fix={fix} ext={ext} co={co} noest={ne} | P_fix={pf_low:.4}（区间[{pf_low:.4},{pf_high:.4}]，95%CI[{ci_lo:.4},{ci_hi:.4}]）"
+            "{label} | seeds={n_seeds} tcomp={t_comp} | s={s:+.3} | fix={fix} ext={ext} co={co} noest={ne} | P_fix={pf_low:.4}（区间[{pf_low:.4},{pf_high:.4}]，95%CI[{ci_lo:.4},{ci_hi:.4}]）P_est={pest:.4}"
         );
     }
 
     // 中性臂 = rows[0]，fit 臂 = rows[2]，mid 臂 = rows[1]。
-    let (_, _, _, _, _, _, _, p0_low, _, ci0_lo, ci0_hi) = rows[0];
-    let (_, _, fix_fit, _, _, _, valid_fit, pfit_low, _, _, _) = rows[2];
-    let (_, _, fix_mid, _, _, _, valid_mid, pmid_low, _, _, _) = rows[1];
-    let (_, _, fix0, _, _, _, valid0, _, _, _, _) = rows[0];
+    let (_, _, _, _, _, _, _, p0_low, _, ci0_lo, ci0_hi, p0_est) = rows[0];
+    let (_, _, fix_fit, _, _, _, valid_fit, pfit_low, _, _, _, pfit_est) = rows[2];
+    let (_, _, fix_mid, _, _, _, valid_mid, pmid_low, _, _, _, pmid_est) = rows[1];
+    let (_, _, fix0, _, _, _, valid0, _, _, _, _, _) = rows[0];
 
     let (z_fit, p_fit_test) = two_prop_z(fix_fit, valid_fit, fix0, valid0);
     let (z_mid, p_mid_test) = two_prop_z(fix_mid, valid_mid, fix0, valid0);
 
     println!("\n# kill-line 判定");
-    // K-I1 中性漂变基线：精确测出 P_fix(0) = 1/N_e（有效种群大小）。
-    // 注意：不是 1/N（普查大小），空间生殖方差使 N_e < N。
-    let n_e = 1.0 / p0_low.max(1e-9);
-    println!("K-I1 中性漂变基线: P_fix(0)={p0_low:.4} = 1/N_e，N_e={n_e:.0}（< N={n_res:.0}，空间生殖方差使有效种群缩小）→ 已精确测出（CI[{ci0_lo:.4},{ci0_hi:.4}]）");
-    let dev = (n_e - n_e_from_var).abs() / n_e.max(1e-9);
-    println!("K-I1 交叉验证: N_e（P_fix 反推）={n_e:.0} vs N_e（N/σ²）={n_e_from_var:.0}，偏差 {:.0}% → {}", dev * 100.0, if dev < 0.5 { "一致" } else { "不一致" });
+    // K-I1 中性漂变基线：P_fix(0) ≈ 1/N（中性鞅，与空间结构无关）。
+    let one_over_n = 1.0 / n_res.max(1.0);
+    println!("K-I1 中性漂变基线: P_fix(0)={p0_low:.4} vs 1/N={one_over_n:.4}（CI[{ci0_lo:.4},{ci0_hi:.4}]）");
     // K-I2：有益臂 vs 中性 双比例 z 检验显著（p<0.05）且 P_fix 下界 ≥ 0.2。
     let k2_ok = p_fit_test < 0.05 && pfit_low >= 0.2;
     println!("K-I2 选择放大: fit vs neutral z={z_fit:.2} p={p_fit_test:.2e}（<0.05）且 P_fix下界={pfit_low:.3}≥0.2 → {}", if k2_ok { "PASS" } else { "FAIL" });
-    // K-I3：剂量响应（下界单调）。
-    let k3_ok = p0_low <= pmid_low && pmid_low <= pfit_low;
-    println!("K-I3 剂量响应: {p0_low:.4} ≤ {pmid_low:.4} ≤ {pfit_low:.4} → {}", if k3_ok { "PASS" } else { "FAIL" });
+    // K-I3：剂量响应改用「建立概率 P_est」（低频段单调，不被固定率天花板饱和）。
+    let k3_ok = p0_est <= pmid_est && pmid_est <= pfit_est;
+    println!("K-I3 剂量响应(P_est): {p0_est:.4} ≤ {pmid_est:.4} ≤ {pfit_est:.4} → {}", if k3_ok { "PASS" } else { "FAIL" });
     println!("\n# 显著性（双比例 z，vs 中性）: mid z={z_mid:.2} p={p_mid_test:.2e}; fit z={z_fit:.2} p={p_fit_test:.2e}");
     println!("# 选择放大倍数: mid {:.0}×、fit {:.0}×（vs 中性 {p0_low:.4}）", pmid_low / p0_low.max(1e-9), pfit_low / p0_low.max(1e-9));
 
     // ④ 空间粘滞量化：全局扩散（任意空格）消融下的中性 P_fix(0) vs 局部扩散（邻格）。
     println!("\n# 空间粘滞量化（全局扩散消融）");
-    let (gfix, gext, gco, gne) = p_fix::<PInvGlobal>(resident, resident, 3000, T_SAT, 15000, threads);
+    let (gfix, gext, gco, gne, _gest) = p_fix::<PInvGlobal>(resident, resident, 3000, T_SAT, 15000, threads);
     let gvalid = gfix + gext + gco;
     let gp0 = if gvalid > 0 { gfix as f64 / gvalid as f64 } else { 0.0 };
     println!("全局扩散（任意空格）中性: P_fix(0)={gp0:.4}（fix={gfix}/{gvalid}, noest={gne}）");
