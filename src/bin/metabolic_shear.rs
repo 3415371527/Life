@@ -50,7 +50,7 @@ fn advect(field: &mut Vec<f64>, diff: f64, drift: f64) {
 struct Cell { has_r1: bool, has_r2: bool, alive: bool }
 
 #[derive(Clone, Copy)]
-struct P { theta: f64, inject: f64, decay: f64, mu: f64, diff: f64, drift: f64, df: f64 }
+struct P { theta: f64, inject: f64, decay: f64, mu: f64, diff: f64, drift: f64, df: f64, sort: i32 }
 
 struct World {
     r: Vec<f64>, p1: Vec<f64>, p2: Vec<f64>, cells: Vec<Cell>, rng: SplitMix64, p: P,
@@ -124,7 +124,68 @@ impl World {
             if self.cells[i].alive && rng.next() < self.p.decay { self.cells[i].alive = false; }
         }
         for i in 0..N { self.p1[i] *= 1.0 - self.p.df; self.p2[i] *= 1.0 - self.p.df; }
+
+        // ②差异粘附 → 分选：相邻异型细胞按 Metropolis 交换（同型粘附更稳）
+        for _ in 0..self.p.sort {
+            let i = (rng.next() * N as f64) as usize;
+            let (x, z) = (i % GRID, i / GRID);
+            let g = GRID as isize;
+            let (xi, zi) = (x as isize, z as isize);
+            let j = (((zi + 1) % g + g) % g) as usize * GRID + x;
+            if !self.cells[i].alive || !self.cells[j].alive { continue; }
+            let same = |a: &Cell, b: &Cell| (a.has_r1 == b.has_r1 && a.has_r2 == b.has_r2) as i32;
+            let before = {
+                let mut s = 0;
+                for (dx, dz) in [(-1isize,0),(1,0),(0,-1),(0,1)] {
+                    let nx = (((xi + dx) % g + g) % g) as usize;
+                    let nz = (((zi + dz) % g + g) % g) as usize;
+                    let k = nz * GRID + nx;
+                    if self.cells[k].alive { s += same(&self.cells[i], &self.cells[k]); }
+                    let jx = ((((x as isize) + dx) % g + g) % g) as usize;
+                    let jz = ((((z as isize + 1) + dz) % g + g) % g) as usize;
+                    let k2 = jz * GRID + jx;
+                    if self.cells[k2].alive { s += same(&self.cells[j], &self.cells[k2]); }
+                }
+                s
+            };
+            self.cells.swap(i, j);
+            let after = {
+                let mut s = 0;
+                for (dx, dz) in [(-1isize,0),(1,0),(0,-1),(0,1)] {
+                    let nx = (((xi + dx) % g + g) % g) as usize;
+                    let nz = (((zi + dz) % g + g) % g) as usize;
+                    let k = nz * GRID + nx;
+                    if self.cells[k].alive { s += same(&self.cells[i], &self.cells[k]); }
+                    let jx = ((((x as isize) + dx) % g + g) % g) as usize;
+                    let jz = ((((z as isize + 1) + dz) % g + g) % g) as usize;
+                    let k2 = jz * GRID + jx;
+                    if self.cells[k2].alive { s += same(&self.cells[j], &self.cells[k2]); }
+                }
+                s
+            };
+            if after < before { self.cells.swap(i, j); } // 下坡才接受（同型粘附最大化）
+        }
         self.rng = rng;
+    }
+
+    fn same_frac(&self) -> f64 {
+        let g = GRID as isize;
+        let (mut same, mut tot) = (0usize, 0usize);
+        for z in 0..GRID { for x in 0..GRID {
+            let i = z * GRID + x;
+            if !self.cells[i].alive { continue; }
+            let (xi, zi) = (x as isize, z as isize);
+            for (dx, dz) in [(-1isize,0),(1,0),(0,-1),(0,1)] {
+                let nx = (((xi + dx) % g + g) % g) as usize;
+                let nz = (((zi + dz) % g + g) % g) as usize;
+                let j = nz * GRID + nx;
+                if self.cells[j].alive {
+                    tot += 1;
+                    if self.cells[i].has_r1 == self.cells[j].has_r1 && self.cells[i].has_r2 == self.cells[j].has_r2 { same += 1; }
+                }
+            }
+        }}
+        if tot == 0 { 0.0 } else { same as f64 / tot as f64 }
     }
 
     fn type_counts(&self) -> (usize, usize, usize, usize) {
@@ -148,7 +209,7 @@ fn main() {
     let p = P {
         theta: get("--theta", 8.0), inject: get("--inject", 1.0),
         decay: get("--decay", 0.05), mu: get("--mu", 0.005),
-        diff: get("--diff", 0.05), drift: get("--drift", 0.2), df: get("--df", 0.01),
+        diff: get("--diff", 0.05), drift: get("--drift", 0.2), df: get("--df", 0.01), sort: get("--sort", 0.0) as i32,
     };
     println!("shear incompatible-optima theta={} inject={} decay={} mu={} diff={} drift={} seeds={} ticks={}",
         p.theta, p.inject, p.decay, p.mu, p.diff, p.drift, seeds, ticks);
@@ -161,7 +222,7 @@ fn main() {
         let tot = w.cells.iter().filter(|c| c.alive).count() as f64;
         let is_coexist = (a as f64 / tot) >= 0.1 && (b as f64 / tot) >= 0.1;
         if is_coexist { coexist += 1; }
-        println!("  seed {s}: 通才={} P1专={} P2专={} 双删={} 共存={}", g, a, b, d, if is_coexist { "✓" } else { "✗" });
+        println!("  seed {s}: 通才={} P1专={} P2专={} 双删={} 共存={} 同型邻居={:.3}", g, a, b, d, if is_coexist { "✓" } else { "✗" }, w.same_frac());
     }
     println!("双专才共存 {coexist}/{seeds}");
 }
