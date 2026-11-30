@@ -211,7 +211,8 @@ fn permutation_paired(diffs: &[f64], n_perm: usize, seed: u64) -> f64 {
     (ge + 1) as f64 / (n_perm + 1) as f64
 }
 
-/// 单臂入侵（共演化）：返回 Δf = f_spec(T) − f_spec(0)。μ=0 由调用方保证。
+/// 单臂入侵（共演化）：返回 `(Δf, 末态活格数, 总复制数)`，Δf = f_spec(T) − f_spec(0)。μ=0 由调用方保证。
+/// 末态活格数/总复制数是「绝对 fitness」口径（收口级：无分化对照臂用「不灭 + 存活」证明非真空）。
 /// `field` 传入预成场（克隆后推进，省掉重复 form_pattern）。
 fn run_invasion_arm(
     seed: u64,
@@ -224,7 +225,7 @@ fn run_invasion_arm(
     sgene: f64,
     secretion_rate: f64,
     field: &MorphogenField,
-) -> f64 {
+) -> (f64, usize, u64) {
     set_active_coupling(active);
     set_secretion_rate(secretion_rate);
     let mut field = field.clone();
@@ -241,7 +242,7 @@ fn run_invasion_arm(
         tick_world_coupled(&mut grid, &mut field, &morpho, inv_steps, &mut ledger, &mut next);
     }
     let ft = specialist_frac(&grid);
-    ft - f0
+    (ft - f0, living_count(&grid), ledger.replications)
 }
 
 fn main() {
@@ -314,23 +315,33 @@ fn main() {
         let mut aligned = Vec::new();
         let mut zero = Vec::new();
         let mut anti = Vec::new();
+        let mut alive_a = Vec::new();
+        let mut repl_a = Vec::new();
+        let mut alive_z = Vec::new();
+        let mut alive_n = Vec::new();
         for s in 0..seeds {
             let sid = s + seed_offset;
             let field = form_pattern(Gate3::GRID, gamma, d, sid, pattern_steps);
-            let da = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 1.0, sr, &field);
-            let dz = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 0.0, sr, &field);
-            let dn = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, -1.0, sr, &field);
+            let (da, la, ra) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 1.0, sr, &field);
+            let (dz, lz, _rz) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 0.0, sr, &field);
+            let (dn, ln, _rn) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, -1.0, sr, &field);
             aligned.push(da);
             zero.push(dz);
             anti.push(dn);
-            println!("  seed {sid}: aligned={da:+.3} zero={dz:+.3} anti={dn:+.3}");
+            alive_a.push(la);
+            repl_a.push(ra);
+            alive_z.push(lz);
+            alive_n.push(ln);
+            println!("  seed {sid}: aligned={da:+.3}(alive={la}) zero={dz:+.3}(alive={lz}) anti={dn:+.3}(alive={ln})");
         }
         let d_az: Vec<f64> = aligned.iter().zip(&zero).map(|(a, z)| a - z).collect();
         let d_aa: Vec<f64> = aligned.iter().zip(&anti).map(|(a, n)| a - n).collect();
         let med = |v: &Vec<f64>| median(v);
-        println!("  aligned: median Δf={:+.3}", med(&aligned));
-        println!("  zero:    median Δf={:+.3}", med(&zero));
-        println!("  anti:    median Δf={:+.3}", med(&anti));
+        let med_usize = |v: &Vec<usize>| -> f64 { median(&v.iter().map(|&x| x as f64).collect::<Vec<f64>>()) };
+        let med_u64 = |v: &Vec<u64>| -> f64 { median(&v.iter().map(|&x| x as f64).collect::<Vec<f64>>()) };
+        println!("  aligned: median Δf={:+.3}  median alive={}  median repl={}", med(&aligned), med_usize(&alive_a), med_u64(&repl_a));
+        println!("  zero:    median Δf={:+.3}  median alive={}", med(&zero), med_usize(&alive_z));
+        println!("  anti:    median Δf={:+.3}  median alive={}", med(&anti), med_usize(&alive_n));
         println!("  paired aligned−zero: median={:+.3} 单侧置换 p={:.4}", med(&d_az), permutation_paired(&d_az, n_perm, 42));
         println!("  paired aligned−anti: median={:+.3} 单侧置换 p={:.4}", med(&d_aa), permutation_paired(&d_aa, n_perm, 43));
         set_mutation_enabled(true);

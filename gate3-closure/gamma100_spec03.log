@@ -1,0 +1,27 @@
+gate3 pilot seeds=20 ticks=2000 mu=0.01 d=10 steps=100 seed_offset=200 report_every=1000
+formal: gamma=100 d=10 spec=0.3 ticks=2000 seeds=20 offset=200 nperm=10000
+  seed 200: aligned=+0.086(alive=3996) zero=-0.120(alive=4050) anti=-0.656(alive=4045)
+  seed 201: aligned=+0.008(alive=3927) zero=-0.266(alive=4054) anti=-0.656(alive=4055)
+  seed 202: aligned=+0.053(alive=3942) zero=-0.248(alive=4047) anti=-0.654(alive=4066)
+  seed 203: aligned=-0.088(alive=3919) zero=-0.266(alive=4050) anti=-0.653(alive=4047)
+  seed 204: aligned=-0.099(alive=3908) zero=-0.299(alive=4059) anti=-0.649(alive=4055)
+  seed 205: aligned=-0.042(alive=3911) zero=-0.298(alive=4057) anti=-0.651(alive=4070)
+  seed 206: aligned=+0.108(alive=4030) zero=-0.112(alive=4053) anti=-0.656(alive=4057)
+  seed 207: aligned=+0.083(alive=3982) zero=-0.104(alive=4056) anti=-0.656(alive=4048)
+  seed 208: aligned=-0.008(alive=3967) zero=-0.193(alive=4056) anti=-0.656(alive=4058)
+  seed 209: aligned=+0.109(alive=4054) zero=-0.086(alive=4054) anti=-0.656(alive=4061)
+  seed 210: aligned=+0.095(alive=4027) zero=-0.330(alive=4069) anti=-0.653(alive=4051)
+  seed 211: aligned=+0.103(alive=4054) zero=-0.089(alive=4054) anti=-0.656(alive=4051)
+  seed 212: aligned=-0.018(alive=3900) zero=-0.273(alive=4060) anti=-0.647(alive=4043)
+  seed 213: aligned=-0.042(alive=3919) zero=-0.309(alive=4048) anti=-0.653(alive=4056)
+  seed 214: aligned=+0.131(alive=4027) zero=-0.065(alive=4059) anti=-0.656(alive=4049)
+  seed 215: aligned=+0.053(alive=3960) zero=-0.140(alive=4059) anti=-0.656(alive=4059)
+  seed 216: aligned=-0.069(alive=3902) zero=-0.295(alive=4051) anti=-0.652(alive=4063)
+  seed 217: aligned=+0.056(alive=3944) zero=-0.136(alive=4051) anti=-0.656(alive=4054)
+  seed 218: aligned=-0.026(alive=3938) zero=-0.309(alive=4056) anti=-0.652(alive=4049)
+  seed 219: aligned=-0.084(alive=3971) zero=-0.251(alive=4053) anti=-0.656(alive=4057)
+  aligned: median Δf=+0.030  median alive=3952  median repl=82121.5
+  zero:    median Δf=-0.249  median alive=4054
+  anti:    median Δf=-0.656  median alive=4055
+  paired aligned−zero: median=+0.203 单侧置换 p=0.0001
+  paired aligned−anti: median=+0.686 单侧置换 p=0.0001
