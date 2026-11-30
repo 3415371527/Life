@@ -39,7 +39,8 @@ struct World {
 }
 
 impl World {
-    fn new(seed: u64, p: P) -> World {
+    /// init: 0=全通才(1,1), 1=纯专才混合 P1(1,0)/P2(0,1) 各半, 2=纯通才但 μ 测涌现
+    fn new(seed: u64, p: P, init: u8) -> World {
         let mut w = World {
             r: vec![0.0; N], w: vec![0.0; N], pool1: vec![0.0; N], pool2: vec![0.0; N],
             cells: vec![Cell { has_r1: true, has_r2: true, p1: 0.0, p2: 0.0, alive: false }; N],
@@ -49,6 +50,13 @@ impl World {
             if (x + z) % 2 == 0 {
                 let i = z * GRID + x;
                 w.cells[i].alive = true;
+                match init {
+                    1 => { // 纯专才：x 偶=P1专(1,0), x 奇=P2专(0,1)
+                        w.cells[i].has_r1 = x % 2 == 0;
+                        w.cells[i].has_r2 = x % 2 != 0;
+                    }
+                    _ => { w.cells[i].has_r1 = true; w.cells[i].has_r2 = true; }
+                }
                 w.cells[i].p1 = p.theta * 0.5;
                 w.cells[i].p2 = p.theta * 0.5;
             }
@@ -209,8 +217,9 @@ fn main() {
 
     let mut bimodal = 0;
     let batch = get("--batch", 0.0) as u64; // 0 = 连续注入（无批次）
+    let init = if args().any(|a| a == "--mixed") { 1u8 } else { 0u8 };
     for s in 0..seeds {
-        let mut w = World::new(s, p);
+        let mut w = World::new(s, p, init);
         let trace = std::env::args().any(|a| a == "--trace");
         for t in 0..ticks {
             w.tick();
