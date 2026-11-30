@@ -28,7 +28,7 @@ fn eta(s: f64, gamma: f64) -> f64 { 1.0 - gamma * s * (1.0 - s) }
 struct Cell { s: f64, p1: f64, p2: f64, alive: bool }
 
 #[derive(Clone, Copy)]
-struct P { gamma: f64, theta: f64, lambda: f64, inject: f64, decay: f64, mu: f64, mu_step: f64 }
+struct P { gamma: f64, theta: f64, lambda: f64, inject: f64, decay: f64, mu: f64, mu_step: f64, harm: f64 }
 
 struct World {
     r: Vec<f64>, pool1: Vec<f64>, pool2: Vec<f64>, cells: Vec<Cell>,
@@ -79,11 +79,13 @@ impl World {
             let e = eta(s, self.p.gamma);
             let dp1 = u * e * s;
             let dp2 = u * e * (1.0 - s);
-            self.cells[i].p1 += dp1;
+            // 脏活假设：产 P2 消耗自身 P1（dirty work 破坏 clean work）
+            let dp1_net = dp1 - self.p.harm * dp2;
+            self.cells[i].p1 = (self.cells[i].p1 + dp1_net).max(0.0);
             self.cells[i].p2 += dp2;
             self.pool1[i] += dp1 * self.p.lambda;
             self.pool2[i] += dp2 * self.p.lambda;
-            self.cells[i].p1 -= dp1 * self.p.lambda;
+            self.cells[i].p1 = (self.cells[i].p1 - dp1 * self.p.lambda).max(0.0);
             self.cells[i].p2 -= dp2 * self.p.lambda;
         }
 
@@ -169,6 +171,7 @@ fn main() {
         gamma: get("--gamma", 2.0), theta: get("--theta", 8.0), lambda: get("--lambda", 0.4),
         inject: get("--inject", 1.0), decay: get("--decay", 0.02),
         mu: get("--mu", 0.01), mu_step: get("--mu-step", 0.05),
+        harm: get("--harm", 0.5),
     };
     println!("pilot gamma={} theta={} lambda={} inject={} decay={} mu={} seeds={} ticks={}", p.gamma, p.theta, p.lambda, p.inject, p.decay, p.mu, seeds, ticks);
 
