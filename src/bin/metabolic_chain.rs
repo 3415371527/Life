@@ -208,9 +208,21 @@ fn main() {
         p.c, p.theta, p.lambda, p.inject, p.decay, p.mu, p.w_diff, seeds, ticks);
 
     let mut bimodal = 0;
+    let batch = get("--batch", 0.0) as u64; // 0 = 连续注入（无批次）
     for s in 0..seeds {
         let mut w = World::new(s, p);
-        for _ in 0..ticks { w.tick(); }
+        let trace = std::env::args().any(|a| a == "--trace");
+        for t in 0..ticks {
+            w.tick();
+            if batch > 0 && (t + 1) % batch == 0 {
+                // 批次条件：flush 副产物 W + 注入新 R 批次（时间生态位）
+                for i in 0..N { w.w[i] = 0.0; w.r[i] += p.inject * 10.0; }
+            }
+            if trace && (t + 1) % 5000 == 0 {
+                let (g, a, b, d) = w.type_counts();
+                println!("  [t={}] 通才={} P1专={} P2专={} 双删={}", t + 1, g, a, b, d);
+            }
+        }
         let (g, a, b, d) = w.type_counts();
         let tot = w.cells.iter().filter(|c| c.alive).count() as f64;
         let is_bimodal = (a as f64 / tot) >= 0.2 && (b as f64 / tot) >= 0.2;
