@@ -165,7 +165,7 @@ fn reflect_byte(b: i32) -> u8 {
     x as u8
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Ledger {
     pub injection: f64,
     pub waste_heat: f64,
@@ -185,6 +185,31 @@ pub struct Ledger {
     /// gate3 测量：按亲代 u_opt 分箱（16 箱）的复制事件计数（用于实现态 per-u_opt 复制率）。
     /// 只记录「成功放置」的复制（`place_offspring` 找到空位后）。父代类型读 `gene.u_opt(parent.type_index())`。
     pub repl_by_uopt: [u64; 16],
+    /// gate3 精确测量：按亲代 byte8（u_opt[0] 编码字节，0..255）的复制事件计数。
+    /// 用于「单符号播种」拆 aligned/anti 子群时的 per-capita 复制率（16 箱太粗，spec 小值会与通才同箱）。
+    pub repl_by_byte8: [u64; 256],
+}
+
+/// 手动 Default（`[u64; 256]` 无 std Default 实现）。
+impl Default for Ledger {
+    fn default() -> Self {
+        Ledger {
+            injection: 0.0,
+            waste_heat: 0.0,
+            replications: 0,
+            heredity_match: 0,
+            heredity_total: 0,
+            wildtype: None,
+            hamming_h: 0,
+            wildtype_repl: 0,
+            mutant_repl: 0,
+            offspring_n: 0,
+            offspring_sum: 0,
+            offspring_sumsq: 0,
+            repl_by_uopt: [0; 16],
+            repl_by_byte8: [0; 256],
+        }
+    }
 }
 
 /// 守恒量 T = Σ energy + Σ structure（每结构格 = 1 单位结构能）。Kahan 补偿求和。
@@ -257,6 +282,8 @@ fn place_offspring<P: Params, R: FnMut() -> f64>(
         ledger.replications += 1;
         // gate3：按亲代 u_opt 分箱记录复制事件（父代状态 grid.state[i] 仍是活细胞，u_opt 由亲代类型决定）。
         ledger.repl_by_uopt[uopt_bin(gene.u_opt(grid.state[i].type_index()))] += 1;
+        // gate3 精确：按亲代 byte8（u_opt[0] 编码字节）记录，供单符号播种拆子群用。
+        ledger.repl_by_byte8[gene.0[8] as usize] += 1;
         ledger.heredity_total += 1;
         if phenotype_key(&gene) == phenotype_key(&child) {
             ledger.heredity_match += 1;

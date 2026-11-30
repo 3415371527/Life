@@ -101,6 +101,27 @@ fn seed_bilateral<P: Params>(grid: &mut Grid<P>, spec: f64, sgene: f64) {
     }
 }
 
+/// 单符号播种（codex 复审3：拆 aligned/anti 子群，去臂级混淆）：通才(u_opt=0) + 单一正专才(u_opt=+spec)，
+/// 各 1/2，交错无偏。无负专才 → 「aligned(s_gene=+1)」对 +spec 专才无歧义（= 强化自身 niche）。
+fn seed_single<P: Params>(grid: &mut Grid<P>, spec: f64, sgene: f64) {
+    let mut generalist = Genome::from_morphogen(0.15, 0.01, 0xE4, 0, [0.0, 0.0, 0.0, 0.0]);
+    let mut specialist = Genome::from_morphogen(0.15, 0.01, 0xE4, 0, [spec, 0.0, 0.0, 0.0]);
+    let b = ((sgene.clamp(-1.0, 1.0) + 1.0) / 2.0 * 255.0).round() as u8;
+    generalist.0[12] = b;
+    specialist.0[12] = b;
+    let g = P::GRID;
+    for z in 0..g {
+        for x in 0..g {
+            if (x + z) % 2 == 0 {
+                let i = Grid::<P>::idx(x, z);
+                grid.state[i] = CellState::Type0;
+                grid.genome[i] = Some(if x % 2 == 0 { generalist.clone() } else { specialist.clone() });
+                grid.energy[i] = 1.0;
+            }
+        }
+    }
+}
+
 /// 活细胞 u_opt 均值（只读 Type0 的 u_opt[0]，gate3 单类型）。
 fn mean_uopt<P: Params>(grid: &Grid<P>) -> f64 {
     let (mut s, mut n) = (0.0, 0usize);
@@ -211,8 +232,10 @@ fn permutation_paired(diffs: &[f64], n_perm: usize, seed: u64) -> f64 {
     (ge + 1) as f64 / (n_perm + 1) as f64
 }
 
-/// 单臂入侵（共演化）：返回 `(Δf, 末态活格数, 总复制数)`，Δf = f_spec(T) − f_spec(0)。μ=0 由调用方保证。
-/// 末态活格数/总复制数是「绝对 fitness」口径（收口级：无分化对照臂用「不灭 + 存活」证明非真空）。
+/// 单臂入侵（共演化）：返回 `(Δf, 末态活格数, 总复制数, 专才 per-capita 复制率)`。
+/// Δf = f_spec(T) − f_spec(0)（专才频率变化，竞争口径）。μ=0 由调用方保证。
+/// 末态活格数/总复制数是「绝对 fitness」口径。`r_spec` = 专才复制数 /（专才平均格数 × ticks）。
+/// `single=true` 用单符号播种（拆 aligned/anti 子群），`r_spec` 按 byte8 精确分群（16 箱太粗）。
 /// `field` 传入预成场（克隆后推进，省掉重复 form_pattern）。
 fn run_invasion_arm(
     seed: u64,
@@ -225,7 +248,8 @@ fn run_invasion_arm(
     sgene: f64,
     secretion_rate: f64,
     field: &MorphogenField,
-) -> (f64, usize, u64) {
+    single: bool,
+) -> (f64, usize, u64, f64) {
     set_active_coupling(active);
     set_secretion_rate(secretion_rate);
     let mut field = field.clone();
@@ -233,16 +257,41 @@ fn run_invasion_arm(
     morpho.d = d;
     morpho.gamma = gamma;
     let mut grid = Grid::<Gate3>::new();
-    seed_bilateral(&mut grid, spec, sgene);
+    let spec_byte = ((spec.clamp(U_OPT_MIN, U_OPT_MAX) - U_OPT_MIN) / (U_OPT_MAX - U_OPT_MIN) * 255.0).round() as u8;
+    if single {
+        seed_single(&mut grid, spec, sgene);
+    } else {
+        seed_bilateral(&mut grid, spec, sgene);
+    }
     let mut ledger = Ledger::default();
     let mut rng = SplitMix64::new(seed.wrapping_add(0xABCD));
     let mut next = || rng.next();
     let f0 = specialist_frac(&grid);
+    let spec0 = count_byte8::<Gate3>(&grid, spec_byte) as f64;
     for _ in 0..ticks {
         tick_world_coupled(&mut grid, &mut field, &morpho, inv_steps, &mut ledger, &mut next);
     }
     let ft = specialist_frac(&grid);
-    (ft - f0, living_count(&grid), ledger.replications)
+    let alive_t = living_count(&grid);
+    let spec_t = count_byte8::<Gate3>(&grid, spec_byte) as f64;
+    let repl_spec = ledger.repl_by_byte8[spec_byte as usize] as f64;
+    let r_spec = repl_spec / (((spec0 + spec_t) / 2.0) * ticks as f64).max(1.0);
+    (ft - f0, alive_t, ledger.replications, r_spec)
+}
+
+/// 计数：活细胞中 genome.0[8]（u_opt[0] 编码字节）== `byte` 的格数（精确分群，非 16 箱）。
+fn count_byte8<P: Params>(grid: &Grid<P>, byte: u8) -> usize {
+    let mut n = 0;
+    for i in 0..P::GRID * P::GRID {
+        if grid.state[i].is_alive() {
+            if let Some(gene) = &grid.genome[i] {
+                if gene.0[8] == byte {
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
 }
 
 fn main() {
@@ -310,38 +359,49 @@ fn main() {
         let inv_steps = get("--invasion-steps", 100.0) as u64;
         let n_perm = get("--nperm", 10000.0) as usize;
         let sr = get("--secretion-rate", 0.02);
-        println!("formal: gamma={gamma} d={d} spec={spec} ticks={iticks} seeds={seeds} offset={seed_offset} nperm={n_perm}");
+        let single = args.iter().any(|a| a == "--single");
+        println!("formal: gamma={gamma} d={d} spec={spec} ticks={iticks} seeds={seeds} offset={seed_offset} nperm={n_perm} single={single}");
         set_mutation_enabled(false);
         let mut aligned = Vec::new();
         let mut zero = Vec::new();
         let mut anti = Vec::new();
         let mut alive_a = Vec::new();
         let mut repl_a = Vec::new();
+        let mut rs_a = Vec::new();
         let mut alive_z = Vec::new();
+        let mut repl_z = Vec::new();
+        let mut rs_z = Vec::new();
         let mut alive_n = Vec::new();
+        let mut repl_n = Vec::new();
+        let mut rs_n = Vec::new();
         for s in 0..seeds {
             let sid = s + seed_offset;
             let field = form_pattern(Gate3::GRID, gamma, d, sid, pattern_steps);
-            let (da, la, ra) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 1.0, sr, &field);
-            let (dz, lz, _rz) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 0.0, sr, &field);
-            let (dn, ln, _rn) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, -1.0, sr, &field);
+            let (da, la, ra, rsa) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 1.0, sr, &field, single);
+            let (dz, lz, rz, rsz) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, 0.0, sr, &field, single);
+            let (dn, ln, rn, rsn) = run_invasion_arm(sid, spec, d, gamma, iticks, inv_steps, 0.1, -1.0, sr, &field, single);
             aligned.push(da);
             zero.push(dz);
             anti.push(dn);
             alive_a.push(la);
             repl_a.push(ra);
+            rs_a.push(rsa);
             alive_z.push(lz);
+            repl_z.push(rz);
+            rs_z.push(rsz);
             alive_n.push(ln);
-            println!("  seed {sid}: aligned={da:+.3}(alive={la}) zero={dz:+.3}(alive={lz}) anti={dn:+.3}(alive={ln})");
+            repl_n.push(rn);
+            rs_n.push(rsn);
+            println!("  seed {sid}: aligned={da:+.3}(alive={la},rspec={rsa:.4}) zero={dz:+.3}(alive={lz},rspec={rsz:.4}) anti={dn:+.3}(alive={ln},rspec={rsn:.4})");
         }
         let d_az: Vec<f64> = aligned.iter().zip(&zero).map(|(a, z)| a - z).collect();
         let d_aa: Vec<f64> = aligned.iter().zip(&anti).map(|(a, n)| a - n).collect();
         let med = |v: &Vec<f64>| median(v);
         let med_usize = |v: &Vec<usize>| -> f64 { median(&v.iter().map(|&x| x as f64).collect::<Vec<f64>>()) };
         let med_u64 = |v: &Vec<u64>| -> f64 { median(&v.iter().map(|&x| x as f64).collect::<Vec<f64>>()) };
-        println!("  aligned: median Δf={:+.3}  median alive={}  median repl={}", med(&aligned), med_usize(&alive_a), med_u64(&repl_a));
-        println!("  zero:    median Δf={:+.3}  median alive={}", med(&zero), med_usize(&alive_z));
-        println!("  anti:    median Δf={:+.3}  median alive={}", med(&anti), med_usize(&alive_n));
+        println!("  aligned: median Δf={:+.3}  median alive={}  median repl={}  median rspec={:.4}", med(&aligned), med_usize(&alive_a), med_u64(&repl_a), med(&rs_a));
+        println!("  zero:    median Δf={:+.3}  median alive={}  median repl={}  median rspec={:.4}", med(&zero), med_usize(&alive_z), med_u64(&repl_z), med(&rs_z));
+        println!("  anti:    median Δf={:+.3}  median alive={}  median repl={}  median rspec={:.4}", med(&anti), med_usize(&alive_n), med_u64(&repl_n), med(&rs_n));
         println!("  paired aligned−zero: median={:+.3} 单侧置换 p={:.4}", med(&d_az), permutation_paired(&d_az, n_perm, 42));
         println!("  paired aligned−anti: median={:+.3} 单侧置换 p={:.4}", med(&d_aa), permutation_paired(&d_aa, n_perm, 43));
         set_mutation_enabled(true);
