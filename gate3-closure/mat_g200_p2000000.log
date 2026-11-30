@@ -1,0 +1,18 @@
+gate3 pilot seeds=2 ticks=20000 mu=0.01 d=10 steps=100 seed_offset=0 report_every=1000
+K-G3-1 几何 fitness 景观 f(u_opt)（冻结场 d=10 seeds=2）
+  seed 0: argmax f 在 u_opt=-0.150 f=0.649
+      u_opt=-0.500: f=0.189
+      u_opt=-0.300: f=0.490
+      u_opt=-0.100: f=0.642
+      u_opt=+0.000: f=0.613
+      u_opt=+0.100: f=0.555
+      u_opt=+0.300: f=0.347
+      u_opt=+0.500: f=0.197
+  seed 1: argmax f 在 u_opt=-0.150 f=0.646
+      u_opt=-0.500: f=0.189
+      u_opt=-0.300: f=0.477
+      u_opt=-0.100: f=0.642
+      u_opt=+0.000: f=0.612
+      u_opt=+0.100: f=0.555
+      u_opt=+0.300: f=0.355
+      u_opt=+0.500: f=0.199
