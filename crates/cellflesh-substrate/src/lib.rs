@@ -47,9 +47,34 @@ pub fn differentiate(genome: &Genome, parent: CellState) -> CellState {
 /// 只分泌激活子 u；抑制剂源保持常数 b（Schakenberg 基底），最小手植。
 pub const SECRETION_RATE: f64 = 0.02;
 
-pub fn secrete(state: &CellState, _genome: &Genome, _env: &MorphogenEnv) -> (f64, f64) {
+/// 运行时 SECRETION_RATE 覆盖（换法 2 隔离「密度-场耦合」真凶；默认 0.02）。0 = 场静态（gate1 纯场）。
+static SECRETION_RATE_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0.02f64.to_bits());
+
+pub fn set_secretion_rate(v: f64) {
+    SECRETION_RATE_BITS.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn secretion_rate() -> f64 {
+    f64::from_bits(SECRETION_RATE_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// 类型依赖分泌耦合系数（换法 2 候选 3「保护者对抗自毁」）：`u_secretion = SECRETION_RATE + ACTIVE × u_opt[type]`。
+/// 默认 0 = 对称分泌（gate2 现状）。gap 专才(u_opt<0)少分泌/相对汇、spot 专才(u_opt>0)多分泌。
+static ACTIVE_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0.0f64.to_bits());
+
+pub fn set_active_coupling(v: f64) {
+    ACTIVE_BITS.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn active_coupling() -> f64 {
+    f64::from_bits(ACTIVE_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn secrete(state: &CellState, genome: &Genome, _env: &MorphogenEnv) -> (f64, f64) {
     if state.is_alive() {
-        (SECRETION_RATE, 0.0)
+        // 分泌符号基因化：ACTIVE × s_gene × u_opt。s_gene>0 对齐、<0 反号、≈0 对称。
+        let u_sec = secretion_rate() + active_coupling() * genome.s_gene() * genome.u_opt(state.type_index());
+        (u_sec, 0.0)
     } else {
         (0.0, 0.0)
     }
@@ -88,7 +113,7 @@ pub fn replicate(
         + (nb.w.is_structure()) as u32;
     let has_empty = occupied < 4;
     // 复制成本 = 0.1 结构能；门槛随局部密度线性放大（门槛是「储备要求」，实际仍只付 0.1 结构能）。
-    let need = genome.replicate_threshold().max(REPLICATION_COST) * (1.0 + DENSITY_COST * occupied as f64);
+    let need = genome.replicate_threshold().max(REPLICATION_COST) * (1.0 + density_cost() * occupied as f64);
     if balance.0 >= need && has_empty {
         Some(Offspring { genome: genome.clone(), state: differentiate(genome, parent) })
     } else {

@@ -70,6 +70,18 @@ pub const REPLICATION_COST: f64 = 0.1;
 /// 0 = 关闭（codex 实测：0.5 会把复制门槛抬到平衡能量之上，抑制复制、破坏中性漂变）。
 /// 有限池（INJECT_TOTAL）已提供密度依赖（承载量），此系数冗余。
 pub const DENSITY_COST: f64 = 0.0;
+
+/// 运行时 DENSITY_COST 覆盖（换法 2 候选 E 扫描；默认 0.0 = 现状关闭）。
+/// 供 pilot 扫「密度依赖加强」用；正式实验仍用 const DENSITY_COST。
+static DENSITY_COST_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0.0f64.to_bits());
+
+pub fn set_density_cost(v: f64) {
+    DENSITY_COST_BITS.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn density_cost() -> f64 {
+    f64::from_bits(DENSITY_COST_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// 代谢率基因上限（byte 5 映射到 [0, METABOLIC_MAX]）。
 pub const METABOLIC_MAX: f64 = 0.5;
 /// gate2 最适激活子浓度 `u_opt` 的编码下界（byte 8+i 映射到 [U_OPT_MIN, U_OPT_MAX]）。
@@ -159,6 +171,12 @@ impl Genome {
     pub fn u_opt(&self, type_index: u8) -> f64 {
         let b = self.0[8 + (type_index as usize & 0b11)];
         U_OPT_MIN + (b as f64 / 255.0) * (U_OPT_MAX - U_OPT_MIN)
+    }
+
+    /// 分泌符号基因 `s_gene`（byte 12，换法 2「分泌符号基因化」）：[−1, +1]。
+    /// >0 = 符号对齐（分泌方向 = 偏好方向）；<0 = 反号；≈0（byte12=128）= 中性/对称。
+    pub fn s_gene(&self) -> f64 {
+        -1.0 + (self.0[12] as f64 / 255.0) * 2.0
     }
 
     /// 非复制者（K5 控制臂）：标志位 off，无论能量多少都不复制、只衰变。

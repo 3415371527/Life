@@ -37,6 +37,10 @@ pub trait Params {
     /// 该比例回注成本地能量（其余进废热）。0 = 现状（全进废热）；1 = 100% 底物循环。
     /// 守恒闭合、平移不变（非手植）；仅支持 [0,1]。
     const DETRITUS_RECYCLE: f64 = 0.0;
+    /// 突变掩码（gate3 源头保护）：每字节 0xFF=可突变、0x00=冻结。默认 `[0xFF;16]` = 现状（全 128 bit 突变）。
+    /// gate3 主臂只 `byte8`（u_opt[0]）可变，冻结 byte4 门控使能（防「门控被突变关掉→处处可复制」的作弊通道）
+    /// + 阈值/代谢/分化表/seed/u_opt[1..3]（隔离偏好轴 vs L1 成本轴/死基因）。
+    const MUTABLE_MASK: [u8; 16] = [0xFF; 16];
 }
 
 /// 冻结参考参数（PREREGISTRATION §3）。
@@ -115,17 +119,50 @@ impl<P: Params> Grid<P> {
     }
 }
 
-/// 辐射突变（μ/位）：每 bit 以 μ 概率翻转。固定物理过程，属 harness。
+/// 辐射突变（μ/位）：每 bit 以 μ 概率翻转，**受 `P::MUTABLE_MASK` 门控**（0x00 字节冻结）。
+/// 固定物理过程，属 harness。单 bit 翻转 `^= 1<<bit` 是 0↔1 对称的（零偏突变核）。
+/// **注意**：byte8（u_opt 轴）的 bit 翻转在 u_opt 空间不对称（从 0x80 出发 7 正向 1 负向），
+/// 是 γ=500「单峰正偏好」伪影的真凶；修法 = 对 byte8 用 `uopt_mutation_step()>0` 时的
+/// **离散对称随机游走（反射边界）**（见下），默认 step=0 时仍走 bit 翻转（向后兼容）。
 pub fn mutate<P: Params, R: FnMut() -> f64>(genome: &Genome, rng: &mut R) -> Genome {
     let mut g = genome.clone();
-    for byte in g.0.iter_mut() {
+    if !mutation_enabled() {
+        return g; // K-G3-5 臂 a 冻结突变
+    }
+    let mu = effective_mu::<P>();
+    let ustep = uopt_mutation_step();
+    let umu = uopt_mutation_mu();
+    for (idx, (byte, &mask)) in g.0.iter_mut().zip(P::MUTABLE_MASK.iter()).enumerate() {
+        if mask == 0 {
+            continue;
+        }
+        // byte8 = u_opt 轴、byte12 = s_gene 轴：对称随机游走（反射边界），修突变核不对称。
+        if (idx == 8 || idx == 12) && ustep > 0 && umu > 0.0 {
+            if rng() < umu {
+                let k = ustep as i32;
+                let z = ((rng() * (2 * k + 1) as f64) as i32) - k; // 均匀 {−k..+k}
+                *byte = reflect_byte(*byte as i32 + z);
+            }
+            continue;
+        }
         for bit in 0..8 {
-            if rng() < P::MU {
+            if (mask >> bit) & 1 != 0 && rng() < mu {
                 *byte ^= 1 << bit;
             }
         }
     }
     g
+}
+
+/// 反射边界折叠：b<0→−b（折在 0）、b>255→510−b（折在 255），折叠到 [0,255]。
+/// 非截断（截断会在 ±0.5 堆积破坏对称）。周期 = 2×255 = 510。
+fn reflect_byte(b: i32) -> u8 {
+    let period = 2 * 255i32;
+    let mut x = ((b % period) + period) % period; // 到 [0,509]
+    if x >= 255 {
+        x = period - x; // 反射回 [0,254]
+    }
+    x as u8
 }
 
 #[derive(Debug, Default)]
@@ -145,6 +182,9 @@ pub struct Ledger {
     pub offspring_n: u64,
     pub offspring_sum: u64,
     pub offspring_sumsq: u64,
+    /// gate3 测量：按亲代 u_opt 分箱（16 箱）的复制事件计数（用于实现态 per-u_opt 复制率）。
+    /// 只记录「成功放置」的复制（`place_offspring` 找到空位后）。父代类型读 `gene.u_opt(parent.type_index())`。
+    pub repl_by_uopt: [u64; 16],
 }
 
 /// 守恒量 T = Σ energy + Σ structure（每结构格 = 1 单位结构能）。Kahan 补偿求和。
@@ -215,6 +255,8 @@ fn place_offspring<P: Params, R: FnMut() -> f64>(
         grid.offspring[i] += 1;
         grid.offspring[ci] = 0;
         ledger.replications += 1;
+        // gate3：按亲代 u_opt 分箱记录复制事件（父代状态 grid.state[i] 仍是活细胞，u_opt 由亲代类型决定）。
+        ledger.repl_by_uopt[uopt_bin(gene.u_opt(grid.state[i].type_index()))] += 1;
         ledger.heredity_total += 1;
         if phenotype_key(&gene) == phenotype_key(&child) {
             ledger.heredity_match += 1;
@@ -600,6 +642,13 @@ pub fn living_count<P: Params>(grid: &Grid<P>) -> usize {
     grid.state.iter().filter(|&&s| s.is_alive()).count()
 }
 
+/// u_opt 分箱（gate3）：[U_OPT_MIN, U_OPT_MAX] = [−0.5, 0.5] → 16 箱（宽 0.0625）。
+/// 与 `repl_by_uopt` 索引一致；越界值 clamp 到边界箱。
+pub fn uopt_bin(u_opt: f64) -> usize {
+    let c = u_opt.clamp(U_OPT_MIN, U_OPT_MAX);
+    (((c - U_OPT_MIN) / (U_OPT_MAX - U_OPT_MIN) * 16.0).floor() as usize).min(15)
+}
+
 // ============ L3 子目标 1 measure（Tier1 非平稳杀线）============
 
 /// 尸体二值场 Moran's I（空间自相关，torus 4 邻）。
@@ -678,6 +727,89 @@ pub fn dominant_genome<P: Params>(grid: &Grid<P>) -> Option<Genome> {
         .into_iter()
         .max_by_key(|&(_, c)| c)
         .map(|(bytes, _)| Genome(bytes))
+}
+
+// ============ gate3 测量（分化涌现 / 空间分离 / 专才更适）============
+
+/// u_opt 分布直方图（gate3）：活细胞按 u_opt[type] 分 16 箱计数（与 `uopt_bin` 索引一致）。
+pub fn uopt_histogram<P: Params>(grid: &Grid<P>) -> [usize; 16] {
+    let mut h = [0usize; 16];
+    for i in 0..P::GRID * P::GRID {
+        if grid.state[i].is_alive() {
+            if let Some(gene) = &grid.genome[i] {
+                h[uopt_bin(gene.u_opt(grid.state[i].type_index()))] += 1;
+            }
+        }
+    }
+    h
+}
+
+/// u_opt 符号二值场的 Moran's I（gate3 空间分离）：`s[i] = 1` if 活细胞 u_opt[type] > 0 else `0`（空/尸=0）。
+/// >0 = 正偏好格空间聚集（正/负偏好分成两个空间亚群）；≈0 随机；<0 分散。只算活细胞的符号。
+pub fn uopt_sign_morans_i<P: Params>(grid: &Grid<P>) -> f64 {
+    let g = P::GRID as isize;
+    let n = (g * g) as usize;
+    let mut sign = vec![0.0f64; n];
+    let mut mean = 0.0;
+    for i in 0..n {
+        if grid.state[i].is_alive() {
+            if let Some(gene) = &grid.genome[i] {
+                if gene.u_opt(grid.state[i].type_index()) > 0.0 {
+                    sign[i] = 1.0;
+                    mean += 1.0;
+                }
+            }
+        }
+    }
+    mean /= n as f64;
+    let mut denom = 0.0;
+    for i in 0..n {
+        denom += (sign[i] - mean) * (sign[i] - mean);
+    }
+    if denom == 0.0 {
+        return 0.0; // 全同值（无正偏好或无负偏好）→ 无自相关
+    }
+    let mut num = 0.0;
+    let mut wsum = 0.0;
+    for z in 0..g {
+        for x in 0..g {
+            let i = (z * g + x) as usize;
+            let vi = sign[i] - mean;
+            for (nx, nz) in [(x, (z + g - 1) % g), (x, (z + 1) % g), ((x + 1) % g, z), ((x + g - 1) % g, z)] {
+                let ni = (nz * g + nx) as usize;
+                num += vi * (sign[ni] - mean);
+                wsum += 1.0;
+            }
+        }
+    }
+    (n as f64 / wsum) * (num / denom)
+}
+
+/// gate3 co-localization：`match_frac = P(sign(u_opt)==sign(u_local) | |u_opt|>0.05)`（活细胞，只统计清晰专才）。
+/// `sign(u_local)=u_local>0`（spot=正、gap=负），`sign(u_opt)=u_opt>0`（偏好正=spot 专才、负=gap 专才）。
+/// >0.5 = 专才偏好与其所在 niche 场符号一致（正偏好格在 spot、负偏好格在 gap）；=0.5 随机。
+pub fn uopt_match_frac<P: Params>(grid: &Grid<P>, field: &MorphogenField) -> f64 {
+    let u_mean = field.u.iter().sum::<f64>() / field.u.len() as f64;
+    let (mut matched, mut tot) = (0usize, 0usize);
+    for i in 0..P::GRID * P::GRID {
+        if grid.state[i].is_alive() {
+            if let Some(gene) = &grid.genome[i] {
+                let uo = gene.u_opt(grid.state[i].type_index());
+                if uo.abs() > 0.05 {
+                    tot += 1;
+                    let ul = field.u[i] - u_mean;
+                    if (uo > 0.0) == (ul > 0.0) {
+                        matched += 1;
+                    }
+                }
+            }
+        }
+    }
+    if tot == 0 {
+        0.5
+    } else {
+        matched as f64 / tot as f64
+    }
 }
 
 // ============ L3 形态素（Turing 反应-扩散，gate1）============
@@ -1009,7 +1141,7 @@ pub fn par_map<T: Send, F: Fn(u64) -> T + Sync>(n: u64, threads: usize, f: F) ->
 
 // ============ GPU 档（档二）：wgpu 扩散 stencil（实验性、默认关、GRID<512 拒绝） ============
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static GPU_ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -1021,6 +1153,51 @@ pub fn set_gpu(enabled: bool) {
 /// 当前是否启用 GPU 档。
 pub fn gpu_enabled() -> bool {
     GPU_ENABLED.load(Ordering::Relaxed)
+}
+
+/// K-G3-5 臂 a：运行时冻结突变（μ→0）。默认开（现状）。冻结后 `mutate` 返回原基因组不翻转。
+static MUTATION_ENABLED: AtomicBool = AtomicBool::new(true);
+
+pub fn set_mutation_enabled(enabled: bool) {
+    MUTATION_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+pub fn mutation_enabled() -> bool {
+    MUTATION_ENABLED.load(Ordering::Relaxed)
+}
+
+/// K-G3 运行时 μ 覆盖（`u64::MAX` = 用 `P::MU`）。供 pilot 扫 μ 用；正式实验仍用 const Params。
+static MUTATION_RATE_BITS: AtomicU64 = AtomicU64::new(u64::MAX);
+
+pub fn set_mutation_rate(mu: Option<f64>) {
+    MUTATION_RATE_BITS.store(mu.map(|m| m.to_bits()).unwrap_or(u64::MAX), Ordering::Relaxed);
+}
+
+fn effective_mu<P: Params>() -> f64 {
+    let bits = MUTATION_RATE_BITS.load(Ordering::Relaxed);
+    if bits == u64::MAX {
+        P::MU
+    } else {
+        f64::from_bits(bits)
+    }
+}
+
+/// 运行时 u_opt（byte8）对称随机游走覆盖：`step` = 步长 k（byte8 空间，0=关闭走 bit 翻转）、
+/// `mu` = 每放置一步概率 μ_A（与 per-bit MU 分开）。供 pilot 扫 δ/μ_A；正式实验用 const Params 冻结。
+static UOPT_STEP: AtomicU64 = AtomicU64::new(0);
+static UOPT_MU: AtomicU64 = AtomicU64::new(0.0f64.to_bits());
+
+pub fn set_uopt_mutation(step: u8, mu: f64) {
+    UOPT_STEP.store(step as u64, Ordering::Relaxed);
+    UOPT_MU.store(mu.to_bits(), Ordering::Relaxed);
+}
+
+fn uopt_mutation_step() -> u8 {
+    UOPT_STEP.load(Ordering::Relaxed) as u8
+}
+
+fn uopt_mutation_mu() -> f64 {
+    f64::from_bits(UOPT_MU.load(Ordering::Relaxed))
 }
 
 /// 从命令行读 `--gpu`（默认关）。
@@ -1561,4 +1738,79 @@ mod tests {
     // 把细胞限制在中带、放大棋盘格位置偏置（实测 Δu 漂到 0.061，非纯漂移、有系统偏置），
     // 与 A 臂（窗 [−0.5,0]/[0,0.5] 全覆场）不等价 → 混淆。撤下后「分化需差异偏好」的因果由
     // K-G2-1（B 臂门控 OFF → 无排序）+ K-G2-4（对调偏好 → 反号）共同覆盖，不再单设同偏好臂。
+
+    // ============ gate3：MUTABLE_MASK 突变掩码 + 测量 ============
+
+    /// gate3 突变掩码参数：只 byte8（u_opt[0]）可变，其余冻结（μ=0.5 便于测出突变）。
+    struct Gate3Mask;
+    impl Params for Gate3Mask {
+        const GRID: usize = 64;
+        const R_INJECT: f64 = 1.0;
+        const R_DECAY: f64 = 0.01;
+        const D: f64 = 1.0;
+        const MU: f64 = 0.5;
+        const MUTABLE_MASK: [u8; 16] = {
+            let mut m = [0u8; 16];
+            m[8] = 0xFF;
+            m
+        };
+    }
+
+    /// MUTABLE_MASK：冻结字节（0..8 与 9..16）逐位不变，只 byte8（u_opt[0]）可变。
+    #[test]
+    fn gate3_突变掩码_只byte8可变() {
+        let g = Genome::from_morphogen(0.15, 0.01, 0xE4, 0, [0.0, 0.0, 0.0, 0.0]);
+        let mut rng = SplitMix64::new(7);
+        let mut next = || rng.next();
+        let mut changed = false;
+        for _ in 0..200 {
+            let m = mutate::<Gate3Mask, _>(&g, &mut next);
+            assert_eq!(&m.0[0..8], &g.0[0..8], "冻结字节 0..8 不应突变");
+            assert_eq!(&m.0[9..16], &g.0[9..16], "冻结字节 9..16 不应突变");
+            if m.0[8] != g.0[8] {
+                changed = true;
+            }
+        }
+        assert!(changed, "μ=0.5 下 byte8 应发生突变");
+    }
+
+    /// uopt_bin 映射：−0.5→0 箱、0.0→8 箱（中间）、+0.5→15 箱、越界 clamp。
+    #[test]
+    fn gate3_uopt_bin_映射() {
+        assert_eq!(uopt_bin(-0.5), 0);
+        assert_eq!(uopt_bin(0.0), 8);
+        assert_eq!(uopt_bin(0.5), 15);
+        assert_eq!(uopt_bin(-0.6), 0);
+        assert_eq!(uopt_bin(0.6), 15);
+    }
+
+    /// 反射边界折叠：b<0→−b、b>255→510−b，任意整数折叠到 [0,255]。
+    #[test]
+    fn gate3_reflect_byte_折叠() {
+        assert_eq!(reflect_byte(128), 128);
+        assert_eq!(reflect_byte(-1), 1);
+        assert_eq!(reflect_byte(256), 254); // 510−256=254
+        assert_eq!(reflect_byte(300), 210); // 510−300=210
+        assert_eq!(reflect_byte(-300), 210); // 折叠：−300 → 510−210=300→... 验算 (300 mod 510)=300, 300≥255 → 510−300=210
+        assert_eq!(reflect_byte(255), 255);
+        assert_eq!(reflect_byte(510), 0); // 510 mod 510 = 0
+    }
+
+    /// 对称突变核：从 byte8=0x80（u_opt=0）出发，单步位移期望 ≈ 0（对称），且输出在 [0,255]。
+    #[test]
+    fn gate3_对称突变核_零偏() {
+        let k = 32i32;
+        let mut rng = SplitMix64::new(11);
+        let mut next = || rng.next();
+        let n = 20000;
+        let mut total = 0.0f64;
+        for _ in 0..n {
+            let z = ((next() * (2 * k + 1) as f64) as i32) - k; // 均匀 {−k..+k}
+            let b = reflect_byte(0x80i32 + z);
+            assert!(b <= 255, "反射后应 ≤255，实得 {b}");
+            total += b as f64 - 128.0;
+        }
+        let mean = total / n as f64;
+        assert!(mean.abs() < 0.3, "对称步期望位移应≈0，实得 {mean}");
+    }
 }
