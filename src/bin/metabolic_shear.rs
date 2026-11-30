@@ -131,7 +131,9 @@ impl World {
             let (x, z) = (i % GRID, i / GRID);
             let g = GRID as isize;
             let (xi, zi) = (x as isize, z as isize);
-            let j = (((zi + 1) % g + g) % g) as usize * GRID + x;
+            let dirs = [(-1isize,0isize),(1,0),(0,-1),(0,1)];
+            let (dx, dz) = dirs[(rng.next() * 4.0) as usize];
+            let j = (((zi + dz) % g + g) % g) as usize * GRID + (((xi + dx) % g + g) % g) as usize;
             if !self.cells[i].alive || !self.cells[j].alive { continue; }
             let same = |a: &Cell, b: &Cell| (a.has_r1 == b.has_r1 && a.has_r2 == b.has_r2) as i32;
             let before = {
