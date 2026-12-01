@@ -1,0 +1,23 @@
+=== Stage 0b pilot (pre-registration v1.6) ===
+seeds 9..13 x 3 episodes; ep_seed=s*100+ep; ep_len=300, c_maint=0.0005
+c_move  c_cap  rand_med  oracle_all  oracle_net  greedy_net  cue_net   gate_win  gate_learn  5th   6th
+0.004   0.010   269.0      true        0.3383      -0.1604     0.3389   true       true      true      false
+0.004   0.020   269.0      true        1.2343      0.2156     1.2276   true       true      true      true
+0.004   0.040   269.0      true        3.0263      0.9676     3.0049   true       true      true      true
+0.005   0.010   219.0      true        0.2363      -0.2570     0.2390   true       true      true      false
+0.005   0.020   219.0      true        1.1323      0.1190     1.1277   true       true      true      true
+0.005   0.040   219.0      true        2.9243      0.8710     2.9050   true       true      true      true
+0.006   0.010   187.0      true        0.1344      -0.3536     0.1391   true       true      true      false
+0.006   0.020   187.0      true        1.0304      0.0224     1.0277   true       true      true      true
+0.006   0.040   187.0      true        2.8224      0.7744     2.8051   true       true      true      true
+0.007   0.010   159.0      true        0.0325      -0.4502     0.0391   true       true      true      false
+0.007   0.020   159.0      true        0.9285      -0.0742     0.9278   true       true      true      false
+0.007   0.040   159.0      true        2.7205      0.6778     2.7051   true       true      true      true
+0.008   0.010   140.0      true        -0.0695      -0.5468     -0.0608   true       true      false      false
+0.008   0.020   140.0      true        0.8265      -0.1708     0.8279   true       true      true      false
+0.008   0.040   140.0      true        2.6185      0.5812     2.6052   true       true      true      true
+0.009   0.010   125.0      true        -0.1714      -0.6445     -0.1607   true       true      false      false
+0.009   0.020   125.0      true        0.7246      -0.2804     0.7279   true       true      true      false
+0.009   0.040   125.0      true        2.5166      0.4846     2.5053   true       true      true      true
+
+SELECTED c_move=0.007 c_cap=0.040 (first lexicographic satisfying all 6 conditions)

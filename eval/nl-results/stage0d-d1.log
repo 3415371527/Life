@@ -1,0 +1,17 @@
+=== D1 C1 global readout (pre-reg v1.3) ===
+train rows=3600
+TEST seed 501 C1=-0.3740 Greedy=0.8530
+TEST seed 502 C1=-0.2130 Greedy=1.9860
+TEST seed 503 C1=-0.3600 Greedy=0.2890
+TEST seed 504 C1=-0.1640 Greedy=2.5500
+TEST seed 505 C1=-0.1500 Greedy=1.7040
+TEST seed 506 C1=-0.3250 Greedy=1.6570
+TEST seed 507 C1=-0.4370 Greedy=0.1030
+TEST seed 508 C1=-0.3250 Greedy=1.3370
+TEST seed 509 C1=-0.2690 Greedy=-0.0210
+TEST seed 510 C1=-0.2830 Greedy=1.8000
+TEST seed 511 C1=-0.3110 Greedy=-0.0400
+TEST seed 512 C1=-0.2900 Greedy=1.1000
+
+D1 C1 vs Greedy: mean=-1.4016 (eps=0.0847) signflip_p=1.0000 mean>eps=false p<0.025=false
+NOTE: Holm family={D1,D2-oracle} pending D2; thresholds 0.0125/0.025 on signflip_p.

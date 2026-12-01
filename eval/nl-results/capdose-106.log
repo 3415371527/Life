@@ -1,0 +1,16 @@
+CAPDOSE seed=106 amp=5 base=0.5 p=0.1 cap_ref=2 cap_test=1.5
+DIAG ref: sat=0.3297 alive_tr=3887.5 alive_te=3889.7 sd=20.3 mean_u=1.0602 r_mean=0.04 r_max=3.5 r_p50=0.00 r_p90=0.00 r_p99=1.00 p1_drift=0.081 p2_drift=0.082
+DIAG test: sat=0.5059 alive_tr=3888.0 alive_te=3890.1 sd=19.7 mean_u=1.0601 r_mean=0.82 r_max=8.0 r_p50=0.00 r_p90=2.00 r_p99=4.50 p1_drift=0.081 p2_drift=0.081
+PCA cum@10=0.949 conv_res=1.00e-2
+QMC sp10     ref=0.0531 test=0.0200 nullmean_ref=0.0047 nullmean_test=0.0027 shift99_ref=0.0165 shift99_test=0.0111 delta=-0.0331 delta_debias=-0.0311 dnull_mean=-0.0020 p_perm=1.0000 p_shift=1.0000 z=-18.76
+QMC summary3 ref=0.0217 test=0.0287 nullmean_ref=0.0056 nullmean_test=0.0047 shift99_ref=0.0122 shift99_test=0.0151 delta=0.0070 delta_debias=0.0078 dnull_mean=-0.0008 p_perm=0.0000 p_shift=0.0160 z=5.35
+QMC p_tot    ref=0.0103 test=0.0248 nullmean_ref=0.0042 nullmean_test=0.0044 shift99_ref=0.0109 shift99_test=0.0155 delta=0.0145 delta_debias=0.0143 dnull_mean=0.0001 p_perm=0.0000 p_shift=0.0000 z=12.61
+QMC alive    ref=0.0122 test=0.0091 nullmean_ref=0.0047 nullmean_test=0.0041 shift99_ref=0.0107 shift99_test=0.0090 delta=-0.0031 delta_debias=-0.0025 dnull_mean=-0.0006 p_perm=0.9900 p_shift=0.9880 z=-2.24
+QMC lr       ref=0.0020 test=0.0020 nullmean_ref=0.0037 nullmean_test=0.0037 shift99_ref=0.0188 shift99_test=0.0188 delta=0.0000 delta_debias=0.0000 dnull_mean=0.0000 p_perm=1.0000 p_shift=1.0000 z=0.00
+QMC taps     ref=0.0000 test=0.0000 nullmean_ref=0.0000 nullmean_test=0.0000 shift99_ref=0.0000 shift99_test=0.0000 delta=0.0000 delta_debias=0.0000 dnull_mean=0.0000 p_perm=1.0000 p_shift=1.0000 z=0.00
+
+LAMBDA scan sp10 (QMC, report only):
+LAMBDA lam=0.1 ref=0.0531 test=0.0200 delta=-0.0331
+LAMBDA lam=1 ref=0.0531 test=0.0200 delta=-0.0331
+LAMBDA lam=10 ref=0.0530 test=0.0201 delta=-0.0330
+KEY qmc_sp10=0.053052 qmcT_sp10=0.019972 nullmean_sp10=0.004720 nullmeanT_sp10=0.002749 shift99_sp10=0.016513 shift99T_sp10=0.011120 delta_sp10=-0.033080 delta_debias_sp10=-0.031109 p_perm_sp10=1.000000 p_shift_sp10=1.000000 z_sp10=-18.755235 qmc_summary3=0.021738 qmcT_summary3=0.028742 nullmean_summary3=0.005552 nullmeanT_summary3=0.004719 shift99_summary3=0.012153 shift99T_summary3=0.015059 delta_summary3=0.007004 delta_debias_summary3=0.007838 p_perm_summary3=0.000000 p_shift_summary3=0.016000 z_summary3=5.350768 qmc_p_tot=0.010300 qmcT_p_tot=0.024760 nullmean_p_tot=0.004238 nullmeanT_p_tot=0.004362 shift99_p_tot=0.010861 shift99T_p_tot=0.015549 delta_p_tot=0.014460 delta_debias_p_tot=0.014336 p_perm_p_tot=0.000000 p_shift_p_tot=0.000000 z_p_tot=12.614957 qmc_alive=0.012240 qmcT_alive=0.009106 nullmean_alive=0.004714 nullmeanT_alive=0.004068 shift99_alive=0.010652 shift99T_alive=0.009040 delta_alive=-0.003135 delta_debias_alive=-0.002489 p_perm_alive=0.990000 p_shift_alive=0.988000 z_alive=-2.235943 qmc_lr=0.001992 qmcT_lr=0.001992 nullmean_lr=0.003699 nullmeanT_lr=0.003699 shift99_lr=0.018766 shift99T_lr=0.018766 delta_lr=0.000000 delta_debias_lr=0.000000 p_perm_lr=1.000000 p_shift_lr=1.000000 z_lr=0.000000 qmc_taps=0.000000 qmcT_taps=0.000000 nullmean_taps=0.000000 nullmeanT_taps=0.000000 shift99_taps=0.000000 shift99T_taps=0.000000 delta_taps=0.000000 delta_debias_taps=0.000000 p_perm_taps=1.000000 p_shift_taps=1.000000 z_taps=0.000000 seed=106.000000 cap_ref=2.000000 cap_test=1.500000 amp=5.000000

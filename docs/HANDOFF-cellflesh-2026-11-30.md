@@ -20,29 +20,38 @@
 | ④ 认知（记忆/预测） | 未开工 | codex：③④ 合成闭环最小任务，不单独做 ③ |
 | ⑤ 进化-认知反馈环 | 未开工 | 情绪/审美是 ⑤ 晚期产物，不是 ④ 同层加项 |
 
-## ③ 信息处理（本轮刚做完的）
+## ③ 信息处理（2026-12-01 更新：v1 容量结论已修正；cap 剂量主实验收口）
 
-**框架 v2**：形态计算（计算由形态-物理自身完成，无外挂读出）+ 预测处理（目标=对输入场的生成式预测，误差内生）+ RC 降级为测量仪器 + 临界性作机制。
+**框架 v2**：形态计算 + 预测处理 + RC 仅作测量仪器 + 临界性作机制。
 
-**容量化验结论**（`src/bin/metabolic_capacity_hd.rs`，codex 对抗评审 VERDICT=PASS 三修正已整合）：
-- 先纠正：上一轮「预测 AR2 r(t+1)」任务病态（线性任务、原始 AR 滤波已最优、组织态是有损变换）。
-- K1：高维没救回记忆。空间场谱近乎平（PC1=全局均值占 36%，之后每 PC ~1%）≈「1 信号方向+511 噪声方向」；spatial 0.68 < summary 0.87。
-- K2：瓶颈=单一时间尺度。summary=0.868 ≈ 单一 γ=0.95 积分器理论上限 0.923 的 94%。
-- K3：作废重测。交叉积含 94.3% 线性成分；center 后 linear≈0、组织≈0 → 该区间组织是准线性系统（非线性未开机）。
-- **诚实口径**：只许说「准线性运行区间 + 均匀标量输入下，高维无增量容量」。**不得说「组织无容量/非线性弱」**——非线性是未开机不是弱。
+**v1 旧结论（`metabolic_capacity_hd.rs`）部分作废**：单对 (3,7) + P 场读出 + raw-512 ridge 的「准线性、无增量容量」不成立。三处更正：①死亡格点累积 r → 出生爆发饱和（均匀输入 sat≈2.6%），「非线性未开机」错；②单对检验功效不足；③raw-512 ridge 数值病态；④漏掉 alive 计数载体（不在 P1/P2 场）。
+
+**v5.1 主实验（`metabolic_cap_dose.rs`，codex 设计 5 轮 + 结果 2 轮审，最终 PASS）**：
+- 设计：同输入/同 seed/共享 PCA 基/共享标准化/共享残余化；cap 2.0 vs 1.5 配对 8 seeds；主判据 sp10 的 Δ_debias 符号计数检验。
+- **结果：NOT_SUPPORTED**。mean Δ_debias=−0.02595（sd 0.02053），1/8 正，符号单侧 p=0.9961；8 个里 7 个 Δ<0（方向未预注册，仅描述）。
+- p_tot Δ=+0.0276（8/8）由 u=min(r,cap) 构造必然产生，不承载证据；summary3（含 alive）禁解释。
+- K0 仪器 PASS（taps=0 且 Δ=0、lr Δ=0、self-pair Δ=0、sat/漂移/conv_res 全过）。
+- 绝对 QMC：ref>shift99 8/8、test 7/8（辅助仅报告）。
+- **诚实口径**：「本工作点下收紧 cap 未带来 sp10 QMC 的可测相对提高（NOT_SUPPORTED）；不支持『cap 是 sp10 QMC 的来源』，也不排除其他剂量/指标下存在。」
+- 探索（3 seeds）：低幅/均匀下 alive QMC 明显（0.173/0.078 vs null 0.018/0.015）；amp5 下 sp10≈0.075（各自 PCA 基，不可与主实验共享基比）；nocap≈cap；decoupled≈null；ESN64≈35（组织低约 3 个量级）。
+- 详见 `docs/cellflesh-③开机非线性容量化验-findings.md`；预注册 v5.1；codex `-v5.2.md`（设计 PASS）与 `-results2.md`（解读 PASS）。
 
 ## 下一步（按优先级，未做）
 
-1. **开机非线性**：低频瞬态脉冲（R 偶发 ≥2/3）触发消费饱和/复制阈值，再测非线性容量——当前 K3 测的是「没开机的非线性」。
-2. **空间不均匀资源场对照**：均匀输入激发不了空间模，换空间不均匀输入看谱是否起皱、容量是否涨。
-3. 逐延迟 MC_k 曲线 + λ 扫描（λ=1.0 跨 rank 固定是混杂）+ k 延长 200+（linear_reservoir 2.51 被 24 延迟窗压低，真实差距更大）。
-4. PCA 谱用 `np.linalg.eigh` 复核（power-iteration 在近退化平谱上数值不稳）。
+1. **阈值/计数载体独立预注册**：alive 载体在低幅/uniform 下有可测 QMC（探索性）；需多 seed、共享基、decoupled/shift null；禁止跨 cap 解释 alive。
+2. **修正 v1 findings**：把「准线性、无容量」限定到「单对读出 + P 场」，补 QMC 全对扫描结果。
+3. 若继续 cap 机制：同工作点 cap 操纵（更细剂量/软饱和）或直接测 copy 阈值消融；当前只证「相对不提升」。
+4. 空间不均匀资源场 + PCA eigh 复核（v1 遗留）。
 
 做任何一条前，先写预注册 + 送 codex 审杀线，再建→测→审→记录→备份。
 
 ## 关键文件
 
-- `src/bin/metabolic_capacity_hd.rs` — ③ 容量化验（本轮新增，自包含）
+- `src/bin/metabolic_capacity_hd.rs` — ③ v1 容量化验（旧，部分作废）
+- `src/bin/metabolic_capacity_nl.rs` — ③ v2 QMC 全对扫描 + 探索（cap/nocap/decouple/ESN/uniform）
+- `src/bin/metabolic_cap_dose.rs` — ③ v5.1 主实验（cap 剂量配对、共享基、配对 null）
+- `src/bin/metabolic_pulse_probe.rs` — 脉冲参数/饱和率校准探针
+- `eval/run_cap_dose_official.sh`、`eval/aggregate_cap_dose.awk`、`eval/run_capacity_nl_explore.sh`、`eval/aggregate_explore.awk` — 正式/探索运行与聚合
 - `src/bin/metabolic_*.rs`（chain/discrete/pilot/prediction/shear/transport）— ① 代谢生态各实验
 - `src/bin/morph_sorting.rs`、`src/bin/cellflesh_gate3.rs` — ② 形态发生/gate3
 - `crates/cellflesh-types|substrate|harness` — K0 三 crate（零依赖/只 types/types+substrate，268 测试绿）

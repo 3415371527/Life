@@ -1,0 +1,19 @@
+=== cap-dose aggregate: 8 treatment runs, 2 self-pair runs ===
+seed   cap   d_debias_sp10  qmc_q   qmcT    nullmean  nullmeanT shift99_ref shift99T  d_p_tot  d_summary3  p_perm  p_shift  z
+101    1.50  -0.00610       0.0552  0.0468  0.0044    0.0021    0.0148      0.0099    0.0378   0.0239      1.0000  0.9390   -4.03 
+102    1.50  -0.02844       0.0404  0.0098  0.0043    0.0021    0.0177      0.0102    0.0089   0.0022      1.0000  1.0000   -18.75
+103    1.50  0.00262        0.0383  0.0393  0.0036    0.0020    0.0138      0.0095    0.0311   0.0202      0.0350  0.1830   1.78  
+104    1.50  -0.02459       0.1051  0.0789  0.0043    0.0026    0.0156      0.0105    0.0503   0.0366      1.0000  0.9990   -15.21
+105    1.50  -0.01374       0.0258  0.0109  0.0026    0.0014    0.0089      0.0075    0.0107   0.0027      1.0000  0.9990   -11.72
+106    1.50  -0.03111       0.0531  0.0200  0.0047    0.0027    0.0165      0.0111    0.0145   0.0070      1.0000  1.0000   -18.76
+107    1.50  -0.04680       0.0746  0.0256  0.0048    0.0026    0.0193      0.0122    0.0347   0.0271      1.0000  1.0000   -28.31
+108    1.50  -0.05945       0.0955  0.0342  0.0036    0.0017    0.0304      0.0115    0.0323   0.0242      1.0000  0.9990   -41.82
+
+--- PRIMARY sp10 Delta_debias (n=8) ---
+mean=-0.02595 sd=0.02053 positive=1/8 sign_flip_p=0.9961 paired_t=-3.57
+PRIMARY VERDICT=NOT_SUPPORTED (rule: p<0.05 & mean>0 & >=7/8 positive)
+S1 p_tot mean_delta=0.02755 positive=8/8 (definitionally coupled to cap; descriptive only)
+S1 summary3 mean_delta=0.01799 positive=8/8 (contains alive; descriptive only, no interpretation)
+same-scale (obs-nullmean)/(shift99-nullmean): ref=4.49 test=3.84 (mean)
+K0 instrument: PASS (0 violations; self-pair max|d|=0.00000)
+AUX (report only): ref>shift99 8/8, test>shift99 7/8

@@ -1,0 +1,9 @@
+=== Stage 0e K0 calibration (pre-reg v1.2 §1) ===
+baseline coverage contrast train_drift pass
+0.50     0.0271    1.7744   0.9997      false
+1.00     0.0597    2.6897   0.9971      false
+1.50     0.2279    11.5922   0.9147      false
+2.00     0.9366    1.2689   0.0204      false
+3.00     0.9494    1.0979   0.0034      false
+
+NO BASELINE PASSES K0 -> Stage 0e VOID (no tuning)

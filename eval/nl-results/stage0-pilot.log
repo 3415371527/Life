@@ -1,0 +1,23 @@
+=== Stage 0 pilot calibration (pre-registration v1.9) ===
+seeds=9..13 x 3 episodes, ep_len=300, c_maint=0.0005
+c_move  c_cap  rand_med  oracle_all  oracle_net  greedy_net  cue_net  gate_win  gate_learn
+0.004   0.010   289.0      false        -0.9436      -1.0043     -0.9852   false       false
+0.004   0.020   299.0      true        -0.5633      -0.9341     -0.8373   true       true
+0.004   0.040   300.0      true        0.2233      -0.5181     -0.3253   true       true
+0.005   0.010   235.0      false        -1.0030      -1.0054     -1.0034   false       false
+0.005   0.020   245.0      false        -0.8473      -1.0042     -0.9567   false       false
+0.005   0.040   263.0      true        -0.0767      -0.8181     -0.6251   true       true
+0.006   0.010   198.0      false        -1.0038      -1.0026     -1.0037   false       false
+0.006   0.020   203.0      false        -1.0058      -1.0024     -1.0060   false       false
+0.006   0.040   222.0      true        -0.3767      -0.9621     -0.8469   true       true
+0.007   0.010   170.0      false        -1.0033      -1.0001     -1.0032   false       false
+0.007   0.020   176.0      false        -1.0017      -1.0027     -1.0015   false       false
+0.007   0.040   191.0      false        -0.6540      -1.0026     -0.9067   true       false
+0.008   0.010   151.0      false        -1.0038      -1.0026     -1.0037   false       false
+0.008   0.020   155.0      false        -1.0045      -1.0022     -1.0045   false       false
+0.008   0.040   165.0      false        -1.0062      -1.0013     -1.0054   false       false
+0.009   0.010   136.0      false        -1.0043      -1.0091     -1.0042   false       false
+0.009   0.020   140.0      false        -1.0015      -1.0017     -1.0015   false       false
+0.009   0.040   150.0      false        -1.0053      -1.0058     -1.0055   false       false
+
+NO GRID POINT SATISFIES ALL 4 CONDITIONS -> Stage 0 VOID (pre-registered)

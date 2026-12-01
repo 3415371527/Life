@@ -1,0 +1,100 @@
+SPECTRUM cum@3/10/16/50/128=0.949/0.953/0.956/1.000/1.000 conv_res_top10=5.04e-3
+=== RUN mode=pulse seed=302 base=0.500 amp=5.000 p=0.100 ticks=24000 ===
+DIAG sat_frac=0.0000 sat_tr=0.0000 sat_te=0.0000 alive_tr=3887.6 alive_te=3887.6 alive_sd_tr=24.2 alive_sd_te=22.4 alive_cap=0.949 drift=0.000 p1_drift=0.008 p2_drift=0.007 stationary=1 copy_rate=204.5 pulses=1994 max_r=19.0 narma_max=0.69
+
+-- MC_total (k=0..24, 测试 R², λ=1) --
+   summary   : 0.934
+   spatial   : 0.000
+   lr        : 2.795
+   taps      : 25.000
+   p_tot     : 0.929
+   alive     : 0.067
+   sp10alive : 1.103
+   sp50alive : 1.111
+   sp3       : 1.089
+   sp10      : 1.101
+   sp16      : 1.103
+   sp50      : 1.107
+   sp128     : 1.107
+
+-- product23 residual（纯二阶，线性跨度已扣除） (测试 R², λ=1) --
+   summary   : -0.0002
+   spatial   : -0.2375
+   lr        : -0.0011
+   [null lr] mean=-0.00105 p99.9=0.00032 max=0.00032
+   taps      : -0.0005
+   p_tot     : -0.0005
+   alive     : -0.0003
+   sp10alive : -0.0013
+   sp50alive : -0.0014
+   sp3       : -0.0001
+   sp10      : -0.0015
+   [null sp10] mean=-0.00090 p99.9=0.00026 max=0.00026
+   sp16      : -0.0015
+   sp50      : -0.0015
+   sp128     : -0.0015
+
+-- product37 residual（纯二阶） (测试 R², λ=1) --
+   summary   : -0.0005
+   spatial   : -0.3177
+   lr        : -0.0000
+   [null lr] mean=-0.00056 p99.9=0.00076 max=0.00076
+   taps      : -0.0000
+   p_tot     : -0.0009
+   alive     : 0.0003
+   sp10alive : 0.0013
+   sp50alive : -0.0009
+   sp3       : 0.0016
+   sp10      : 0.0012
+   [null sp10] mean=-0.00069 p99.9=0.00103 max=0.00103
+   sp16      : 0.0011
+   sp50      : -0.0010
+   sp128     : -0.0010
+
+-- NARMA-10 (测试 R², λ=1) --
+   summary   : 0.0572
+   spatial   : -0.6959
+   lr        : 0.0787
+   taps      : 0.1786
+   p_tot     : 0.0559
+   alive     : 0.0010
+   sp10alive : 0.0600
+   sp50alive : 0.0592
+   sp3       : 0.0621
+   sp10      : 0.0600
+   sp16      : 0.0603
+   sp50      : 0.0591
+   sp128     : 0.0589
+
+-- QMC 二阶记忆容量（全部 k<l≤24 对，Σ max(R²,0)）--
+   summary   : QMC=0.0336  top: (4,21)=0.0008 (2,13)=0.0007 (0,19)=0.0007  [null mean=0.0047 p99=0.0072]
+   spatial   : QMC=0.0000  top: (17,18)=-0.1631 (15,16)=-0.1654 (12,13)=-0.1695
+   lr        : QMC=0.0070  top: (3,9)=0.0009 (4,10)=0.0006 (2,8)=0.0006  [null mean=0.0030 p99=0.0064]
+   taps      : QMC=0.0000  top: (11,20)=-0.0000 (14,23)=-0.0000 (15,24)=-0.0000  [null mean=0.0000 p99=0.0000]
+   p_tot     : QMC=0.0027  top: (0,19)=0.0002 (13,20)=0.0002 (1,20)=0.0002  [null mean=0.0030 p99=0.0045]
+   alive     : QMC=0.0339  top: (16,20)=0.0009 (4,21)=0.0008 (2,11)=0.0007  [null mean=0.0049 p99=0.0081] [shift-p99=0.0165]
+   sp10alive : QMC=0.0578  top: (7,11)=0.0024 (6,10)=0.0022 (8,12)=0.0021  [null mean=0.0035 p99=0.0064]
+   sp50alive : QMC=0.0190  top: (11,18)=0.0011 (9,16)=0.0010 (4,16)=0.0010  [null mean=0.0015 p99=0.0039]
+   sp3       : QMC=0.0770  top: (7,11)=0.0025 (6,10)=0.0023 (5,9)=0.0023  [null mean=0.0041 p99=0.0067]
+   sp10      : QMC=0.0476  top: (7,11)=0.0024 (6,10)=0.0021 (8,12)=0.0021  [null mean=0.0040 p99=0.0070] [shift-p99=0.0139]
+   sp16      : QMC=0.0418  top: (7,11)=0.0022 (9,13)=0.0019 (8,12)=0.0018
+   sp50      : QMC=0.0140  top: (11,18)=0.0009 (4,16)=0.0009 (9,16)=0.0009  [null mean=0.0018 p99=0.0049]
+   sp128     : QMC=0.0100  top: (11,18)=0.0009 (9,16)=0.0008 (10,17)=0.0007  [null mean=0.0017 p99=0.0043]
+
+-- QMC λ 敏感性 --
+   sp10     : λ0.1=0.0476 λ1=0.0476 λ10=0.0475
+   alive    : λ0.1=0.0339 λ1=0.0339 λ10=0.0339
+
+-- λ 扫描 product23 --
+   sp10     : λ0.1=-0.0015 λ1=-0.0015 λ10=-0.0014 λ100=-0.0014
+   alive    : λ0.1=-0.0003 λ1=-0.0003 λ10=-0.0003 λ100=-0.0003
+   lr       : λ0.1=-0.0015 λ1=-0.0011 λ10=-0.0010 λ100=-0.0009
+
+KEY seed=302 mode=pulse base=0.5 amp=5 p=0.1 decouple=0 nocap=1 cap=2 sat=0.0000 alive_tr=3887.6 alive_te=3887.6 alive_sd_tr=24.2 alive_sd_te=22.4 alive_cap=0.949 p1_drift=0.008 p2_drift=0.007 stationary=1 narma_max=0.69
+KEY pca_cum3=0.949 cum10=0.953 cum16=0.956 cum50=1.000 cum128=1.000 conv_res=5.04e-3
+KEY mc summary=0.9337 spatial=0.0000 lr=2.7951 taps=25.0000 p_tot=0.9291 alive=0.0672 sp10alive=1.1026 sp50alive=1.1105 sp3=1.0887 sp10=1.1006 sp16=1.1027 sp50=1.1071 sp128=1.1072
+KEY nl23 summary=-0.00017 spatial=-0.23747 lr=-0.00109 null_lr=0.00032 taps=-0.00046 p_tot=-0.00055 alive=-0.00027 sp10alive=-0.00133 sp50alive=-0.00140 sp3=-0.00006 sp10=-0.00145 null_sp10=0.00026 sp16=-0.00152 sp50=-0.00151 sp128=-0.00152
+KEY nl37 summary=-0.00048 spatial=-0.31766 lr=-0.00004 null_lr=0.00076 taps=-0.00002 p_tot=-0.00093 alive=0.00033 sp10alive=0.00125 sp50alive=-0.00094 sp3=0.00156 sp10=0.00120 null_sp10=0.00103 sp16=0.00106 sp50=-0.00100 sp128=-0.00096
+KEY narma summary=0.05716 spatial=-0.69586 lr=0.07870 taps=0.17858 p_tot=0.05587 alive=0.00099 sp10alive=0.06002 sp50alive=0.05918 sp3=0.06211 sp10=0.05996 sp16=0.06033 sp50=0.05913 sp128=0.05894
+KEY qmc nullmean_summary=0.0047 null_summary=0.0072 qmcdebias_summary=0.0289 summary=0.0336 spatial=0.0000 nullmean_lr=0.0030 null_lr=0.0064 qmcdebias_lr=0.0040 lr=0.0070 nullmean_taps=0.0000 null_taps=0.0000 qmcdebias_taps=-0.0000 taps=0.0000 nullmean_p_tot=0.0030 null_p_tot=0.0045 qmcdebias_p_tot=-0.0003 p_tot=0.0027 nullmean_alive=0.0049 null_alive=0.0081 qmcdebias_alive=0.0290 nullshift_alive=0.0165 alive=0.0339 nullmean_sp10alive=0.0035 null_sp10alive=0.0064 qmcdebias_sp10alive=0.0543 sp10alive=0.0578 nullmean_sp50alive=0.0015 null_sp50alive=0.0039 qmcdebias_sp50alive=0.0175 sp50alive=0.0190 nullmean_sp3=0.0041 null_sp3=0.0067 qmcdebias_sp3=0.0729 sp3=0.0770 nullmean_sp10=0.0040 null_sp10=0.0070 qmcdebias_sp10=0.0436 nullshift_sp10=0.0139 sp10=0.0476 sp16=0.0418 nullmean_sp50=0.0018 null_sp50=0.0049 qmcdebias_sp50=0.0122 sp50=0.0140 nullmean_sp128=0.0017 null_sp128=0.0043 qmcdebias_sp128=0.0083 sp128=0.0100 qmc0.1_sp10=0.0476 qmc10_sp10=0.0475 qmc0.1_alive=0.0339 qmc10_alive=0.0339
+

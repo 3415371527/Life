@@ -1,0 +1,10 @@
+=== D2 oracle/greedy clone (pre-reg v1.3 §3) ===
+oracle train mean=2.8026; tissue visibility coverage=0.0106
+
+D2 oracle clone vs R=max(NoAction,CueAR1): mean=-1.2998 eps2=0.0500 signflip_p=1.0000
+basic_gate(mean>eps2 & p<0.0125)=false ; second_level(mean>=2.2421)=false
+clone test mean=-0.9031; greedy clone test mean=-0.1792
+oracle clone train accuracy=0.9319
+D1 p=1.0; Holm family {D1,D2-oracle}; D2 p<0.0125 => D2 significant; D1 p<0.025 fails.
+coverage=0.0106 (clone ceiling <100% due to tissue visibility)
+labels: C1=FAIL; oracle clone basic=false second=false ; B4/B5 未决 unless second gate passes

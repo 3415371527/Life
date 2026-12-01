@@ -1,0 +1,31 @@
+=== Stage 0d official harness (pre-reg v1.1) smoke=false pop=16 gens=20 eps=3 ===
+
+POINT (0.007,0.040) gate=true best_arm=Greedy max_train=0.8472 oracle_train=2.8026 eps=0.0847
+  train CueAR1 0.0261
+  train Greedy 0.8472
+  train NoAction -0.1500
+  train Random -1.0040
+  train C2Ablated -0.2354
+  train LinearAblated -0.1500
+  train Rewired -0.8715
+  train StatField -0.1500
+  train Shuffle -0.1500
+
+TEST seed  C2_S2  best   C2_S1  ablated oracle cue
+  501   -0.4300 0.8530 -0.2690 -0.4230 2.7780 -0.4230
+  502   -0.6120 1.9860 -0.2410 -0.5420 3.6660 -0.3110
+  503   -0.5350 0.2890 -0.2480 -0.4300 2.5550 1.1350
+  504   -0.5420 2.5500 -0.2480 -0.5350 4.2300 -0.3180
+  505   -0.4930 1.7040 -0.2480 -0.5560 3.7840 -0.3110
+  506   -0.3460 1.6570 -0.3460 -0.5420 3.6170 1.2400
+  507   -0.3530 0.1030 1.2260 -0.3810 1.1430 -0.7450
+  508   -0.6330 1.3370 -0.2410 -0.2060 3.0270 1.0880
+  509   -0.5490 -0.0210 -0.2480 -0.3040 2.3650 -0.5910
+  510   -0.4930 1.8000 -0.3530 -0.2270 3.1700 1.0720
+  511   -0.4930 -0.0400 -0.2550 -0.2060 1.3780 -0.4790
+  512   -0.5000 1.1000 -0.3250 -0.5350 3.2860 1.2750
+
+STEP1 C2_S2 vs best_control: mean=-1.6081 p=1.0000 pass=false
+STEP2 C2_S2 vs C2_S1:       mean=-0.3486 p=1.0000 pass=false
+ATTR  C2_S2 vs ablated:     mean=-0.0910 p=0.9492
+VERDICT Step1=false Step2=false (B12 if both)

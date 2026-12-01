@@ -1,0 +1,8 @@
+=== Stage 0f K0 calibration (pre-reg v1.0) ===
+baseline 0.50 W=NONE (no stationarity) -> baseline unusable
+baseline 1.00 W=NONE (no stationarity) -> baseline unusable
+baseline 1.50 W=NONE (no stationarity) -> baseline unusable
+baseline 2.00 W=100 K0a=PASS  K0b cov=0.9362 con=1.2429 drift=0.0013 pass=false
+baseline 3.00 W=50  K0a=PASS  K0b cov=0.9495 con=1.0933 drift=0.0004 pass=false
+
+NO BASELINE PASSES K0a+K0b -> Stage 0f VOID (no tuning)
