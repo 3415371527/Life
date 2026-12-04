@@ -51,6 +51,16 @@
       "merged_by": "3415371527",
       "lock_sha256": "be6fe4fd7d1fb95e77973df47ccec56e3db92ea2daa71c5e07e784e760a6cd4d",
       "note": "PR #8：lock v2（15 条，含 GAMMA）+ 区分 LOCK-PENDING-ADOPTION 与 TAMPERED"
+    },
+    {
+      "id": "A-0006",
+      "commit": "b2c67e311d96c81b49e172e83e0c4902d7668f3d",
+      "commit_short": "b2c67e3",
+      "pr": 9,
+      "merged_at": "2026-12-04T05:33:16.834Z",
+      "merged_by": "3415371527",
+      "lock_sha256": "247b70e90e1dfd5dd6ae3db133312875ee024c608013ce70e0ad78d89478b7c5",
+      "note": "PR #9：lock v3（11 gates, class-aware）+ 4 条重分类 + 防绕过检查；迁移期放行待 v4 关闭"
     }
   ]
 }
