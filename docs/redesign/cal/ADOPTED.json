@@ -1,5 +1,16 @@
 {
   "version": 1,
   "note": "每条记录 = 上一个已合入 main 的 merge commit。写入本文件的 commit 尚未被采纳（无自引用）。引导阶段：lock 尚未入库到任何已采纳 commit，记录暂空。",
-  "adopted": []
+  "adopted": [
+    {
+      "id": "A-0001",
+      "commit": "cbd47291fe29b4cbde345b50be7154be816cc07c",
+      "commit_short": "cbd4729",
+      "pr": 2,
+      "merged_at": "2026-12-04T04:51:40Z",
+      "merged_by": "3415371527",
+      "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
+      "note": "信任锚基础设施首次入库：constants.lock.json + ADOPTED.json + --params 三项校验"
+    }
+  ]
 }
