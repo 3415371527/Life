@@ -5,42 +5,49 @@
   "gates": [
     {
       "id": "ALPHA",
+      "class": "gate",
       "value": 0.05,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.EPS_Q",
+      "class": "gate",
       "value": 0.01,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.EPS_P",
+      "class": "gate",
       "value": 0.0005,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.R_MAX",
+      "class": "gate",
       "value": 3000000,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.H_TOL",
+      "class": "gate",
       "value": 0.05,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.COVER_MIN",
+      "class": "gate",
       "value": 0.93,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-FWER-α.FAM",
+      "class": "gate",
       "value": [
         2,
         4,
@@ -52,24 +59,28 @@
     },
     {
       "id": "CAL-MAXT-R.DELTA_MC",
+      "class": "gate",
       "value": 0.0005,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.R_MIN",
+      "class": "gate",
       "value": 1260631,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.COVER_MARGIN",
+      "class": "gate",
       "value": 0.02,
       "direction": null,
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.GAMMA",
+      "class": "gate",
       "value": 0.02,
       "direction": "min",
       "limits": "挡不住：FMI 需从 pilot 数据估，当前 judge() 未暴露 B/U"

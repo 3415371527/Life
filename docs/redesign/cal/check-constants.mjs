@@ -208,7 +208,7 @@ function checkParams() {
       const newGates = new Map((newLock.gates || []).map((g) => [g.id, g]));
       // 迁移期：旧 lock 的 class 是「全硬编码 gate」的产物（不携带信息）
       // ⇒ 允许按 constants.json 的 class 重分类，但必须显式列出 GATE-RECLASSIFIED
-      const legacy = !(oldLock.gates || []).some((g) => g.class === 'diagnostic');
+      const legacy = (oldLock.version || 0) < 3; // v3 起才是 class-aware lock；之前全标 gate 不携带信息
       const ledger = JSON.parse(fs.readFileSync(path.join(here, 'constants.json'), 'utf8')).constants;
       const ledgerById = new Map(ledger.map((c) => [c.id, c]));
       for (const [id, og] of oldGates) {
