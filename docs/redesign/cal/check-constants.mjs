@@ -195,6 +195,47 @@ function checkParams() {
       problems.push(`commit 的 lock sha256=${shaRaw.slice(0, 12)} != ADOPTED.lock_sha256=${last.lock_sha256.slice(0, 12)}`);
     }
   }
+  // ②b 防绕过（40-LOCK-BUMP §1）：既有 gate 逐项不变、不得删除
+  {
+    const oldRaw = (() => {
+      try { return execFileSync('git', ['cat-file', 'blob', `${last.commit}:docs/redesign/cal/constants.lock.json`], { cwd: REPO_ROOT, stdio: ['pipe','pipe','pipe'] }); }
+      catch { return null; }
+    })();
+    if (oldRaw) {
+      const oldLock = JSON.parse(oldRaw.toString('utf8'));
+      const newLock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+      const oldGates = new Map((oldLock.gates || []).map((g) => [g.id, g]));
+      const newGates = new Map((newLock.gates || []).map((g) => [g.id, g]));
+      // 迁移期：旧 lock 的 class 是「全硬编码 gate」的产物（不携带信息）
+      // ⇒ 允许按 constants.json 的 class 重分类，但必须显式列出 GATE-RECLASSIFIED
+      const legacy = (oldLock.version || 0) < 3; // v3 起才是 class-aware lock；之前全标 gate 不携带信息
+      const ledger = JSON.parse(fs.readFileSync(path.join(here, 'constants.json'), 'utf8')).constants;
+      const ledgerById = new Map(ledger.map((c) => [c.id, c]));
+      for (const [id, og] of oldGates) {
+        const ng = newGates.get(id);
+        if (!ng) {
+          const lc = ledgerById.get(id);
+          if (legacy && lc && lc.class === 'diagnostic') {
+            problems.push(`GATE-RECLASSIFIED: ${id} 由 gate 改为 diagnostic（迁移期，须人类在 PR 中确认）`);
+          } else {
+            problems.push(`GATE-REMOVED: 既有 gate ${id} 被删除`);
+          }
+          continue;
+        }
+        if (JSON.stringify(og.value) !== JSON.stringify(ng.value)) {
+          problems.push(`GATE-CHANGED: ${id} 值 ${JSON.stringify(og.value)} → ${JSON.stringify(ng.value)}（须 bump 并写新 ADOPTED）`);
+        }
+        if ((og.direction || null) !== (ng.direction || null)) {
+          problems.push(`GATE-CHANGED: ${id} direction ${og.direction} → ${ng.direction}`);
+        }
+      }
+      // version 单调性
+      if (!(newLock.version > oldLock.version)) {
+        problems.push(`LOCK-VERSION: ${newLock.version} 未大于 ${oldLock.version}（新增 gate 必须 +1）`);
+      }
+    }
+  }
+
   // ③ 当前工作树 lock 必须与 ADOPTED.lock_sha256 一致（防同次改锁）
   const curRaw = fs.readFileSync(lockPath);
   const curSha = crypto.createHash('sha256').update(curRaw).digest('hex');

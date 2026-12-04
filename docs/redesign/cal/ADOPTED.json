@@ -41,6 +41,16 @@
       "merged_by": "3415371527",
       "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
       "note": "PR #7：文献检索（von Hippel 2018）+ MI 判据加 gamma；lock 未变"
+    },
+    {
+      "id": "A-0005",
+      "commit": "6d351c3c4820682011790d6629422d48b368c9da",
+      "commit_short": "6d351c3",
+      "pr": 8,
+      "merged_at": "2026-12-04T05:22:30Z",
+      "merged_by": "3415371527",
+      "lock_sha256": "be6fe4fd7d1fb95e77973df47ccec56e3db92ea2daa71c5e07e784e760a6cd4d",
+      "note": "PR #8：lock v2（15 条，含 GAMMA）+ 区分 LOCK-PENDING-ADOPTION 与 TAMPERED"
     }
   ]
 }

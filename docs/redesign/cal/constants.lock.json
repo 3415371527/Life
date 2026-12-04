@@ -1,73 +1,53 @@
 {
-  "version": 2,
+  "version": 3,
   "frozen_at": "2026-12-04",
-  "note": "门限集合与门限值的冻结快照。check-constants.mjs --params 与 ADOPTED.json 的 commit 中此文件逐值对账。",
+  "note": "只含 class=gate。diagnostic 不进 lock（40-LOCK-BUMP 两路裁定）。",
   "gates": [
     {
       "id": "ALPHA",
+      "class": "gate",
       "value": 0.05,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.EPS_Q",
+      "class": "gate",
       "value": 0.01,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.EPS_P",
+      "class": "gate",
       "value": 0.0005,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.R_MAX",
+      "class": "gate",
       "value": 3000000,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.H_TOL",
+      "class": "gate",
       "value": 0.05,
       "direction": null,
-      "class": "gate",
-      "limits": "(待补)"
-    },
-    {
-      "id": "CAL-MI-M.REF_M",
-      "value": 128,
-      "direction": null,
-      "class": "gate",
-      "limits": "(待补)"
-    },
-    {
-      "id": "CAL-MI-M.N_REP",
-      "value": 16,
-      "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.COVER_MIN",
+      "class": "gate",
       "value": 0.93,
       "direction": null,
-      "class": "gate",
-      "limits": "(待补)"
-    },
-    {
-      "id": "CAL-MAXT-R.POWER_MIN",
-      "value": 0.8,
-      "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-FWER-α.FAM",
+      "class": "gate",
       "value": [
         2,
         4,
@@ -75,42 +55,34 @@
         2
       ],
       "direction": null,
-      "class": "gate",
-      "limits": "(待补)"
-    },
-    {
-      "id": "CAL-FWER-α.NSIM",
-      "value": 2000000,
-      "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.DELTA_MC",
+      "class": "gate",
       "value": 0.0005,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MAXT-R.R_MIN",
+      "class": "gate",
       "value": 1260631,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.COVER_MARGIN",
+      "class": "gate",
       "value": 0.02,
       "direction": null,
-      "class": "gate",
       "limits": "(待补)"
     },
     {
       "id": "CAL-MI-M.GAMMA",
+      "class": "gate",
       "value": 0.02,
       "direction": "min",
-      "class": "gate",
       "limits": "挡不住：FMI 需从 pilot 数据估，当前 judge() 未暴露 B/U"
     }
   ]
