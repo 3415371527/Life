@@ -199,9 +199,26 @@ function checkParams() {
   const curRaw = fs.readFileSync(lockPath);
   const curSha = crypto.createHash('sha256').update(curRaw).digest('hex');
   if (curSha !== last.lock_sha256) {
-    // 如果 lock 与 ADOPTED 在同一未提交/同 commit 内被改 ⇒ LOCK-TAMPERED
-    const lockChanged = gitOut(['status', '--porcelain', '--', 'docs/redesign/cal/constants.lock.json']);
-    problems.push(`LOCK-TAMPERED: 当前 lock sha256=${curSha.slice(0, 12)} != ADOPTED.lock_sha256=${last.lock_sha256.slice(0, 12)}${lockChanged ? '（工作区已改）' : ''}`);
+    // 区分两种情形（2026-12-04 修正：原实现把「合法的 lock 更新 PR」也判成 TAMPERED）
+    //   A. 合法流程：lock 在 PR 里被改 → 合入 → 下一个 PR 写 ADOPTED 指向它
+    //      ⇒ 此时 lock 已改但 ADOPTED 尚未更新，属 LOCK-PENDING-ADOPTION（开发态）
+    //   B. 篡改：lock 被改且无对应 PR/无后续 ADOPTED
+    // 用 git 判定：lock 的改动是否已提交（有 commit）且该 commit 不是 ADOPTED 指向的
+    const dirty = gitOut(['status', '--porcelain', '--', 'docs/redesign/cal/constants.lock.json']);
+    const committedSinceAdopted = gitOut(['diff', '--name-only', last.commit, 'HEAD', '--', 'docs/redesign/cal/constants.lock.json']);
+    const isPending = !!committedSinceAdopted; // 已在某个 commit 里改过（PR 内）
+    if (isPending) {
+      // 开发态：合法但不可用于官方标定
+      problems.push(
+        `LOCK-PENDING-ADOPTION: lock 已改（${curSha.slice(0, 12)}）但 ADOPTED 仍指 ${last.commit.slice(0, 8)} 的 lock（${last.lock_sha256.slice(0, 12)}）。` +
+        `这是合法流程（lock 更新 PR 待合入/待写新 ADOPTED），但**官方标定须等 ADOPTED 更新后**。`
+      );
+    } else {
+      problems.push(
+        `LOCK-TAMPERED: 当前 lock sha256=${curSha.slice(0, 12)} != ADOPTED.lock_sha256=${last.lock_sha256.slice(0, 12)}` +
+        `${dirty ? '（工作区已改，未提交）' : ''}`
+      );
+    }
   }
   return problems;
 }
