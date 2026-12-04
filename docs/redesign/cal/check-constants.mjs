@@ -76,6 +76,7 @@ function parseCodeConsts(src) {
   out['CAL-MI-M.REF_M'] = pnum(/Mmax:\s*([0-9]+)/);
   out['CAL-MI-M.N_REP'] = pnum(/K:\s*([0-9]+),/);
   out['CAL-MI-M.COVER_MARGIN'] = pnum(/coverMargin:\s*([0-9.]+)/);
+  out['CAL-MI-M.GAMMA'] = pnum(/gamma:\s*([0-9.]+)/);
   const margin = out['CAL-MI-M.COVER_MARGIN'];
   if (Number.isFinite(margin) && Number.isFinite(out.ALPHA)) {
     out['CAL-MI-M.COVER_MIN'] = 1 - out.ALPHA - margin;
