@@ -31,6 +31,16 @@
       "merged_by": "3415371527",
       "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
       "note": "PR #4：A-0002 + chain-verify.mjs 入库；lock 未变"
+    },
+    {
+      "id": "A-0004",
+      "commit": "9bf26da0c879a25a0d838fd1e875cd9a879d27ef",
+      "commit_short": "9bf26da",
+      "pr": 7,
+      "merged_at": "2026-12-04T05:15:58Z",
+      "merged_by": "3415371527",
+      "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
+      "note": "PR #7：文献检索（von Hippel 2018）+ MI 判据加 gamma；lock 未变"
     }
   ]
 }
