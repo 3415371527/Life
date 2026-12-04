@@ -19,3 +19,10 @@ eval/server/
 *.tar.gz
 _amd_cleanup_backup_*/
 minecraft/server/world-backup-*/
+
+# --- 隐私/运行时数据（2026-12-04 移出历史后不再跟踪）---
+web/shiguang/chat-history.json
+web/shiguang/live-memory.json
+minecraft/server/ops.json
+minecraft/server/usercache.json
+minecraft/bot/her-state.json
