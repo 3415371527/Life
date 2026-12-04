@@ -11,6 +11,16 @@
       "merged_by": "3415371527",
       "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
       "note": "信任锚基础设施首次入库：constants.lock.json + ADOPTED.json + --params 三项校验"
+    },
+    {
+      "id": "A-0002",
+      "commit": "6b9b9cd84559a8f84fded8bd5689de0906d29a12",
+      "commit_short": "6b9b9cd",
+      "pr": 3,
+      "merged_at": "2026-12-04T04:53:47Z",
+      "merged_by": "3415371527",
+      "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
+      "note": "PR #3：首条 ADOPTED 记录入库；lock 未变（3cbbe4ac）"
     }
   ]
 }
