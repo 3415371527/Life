@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "frozen_at": "2026-12-04",
   "note": "门限集合与门限值的冻结快照。check-constants.mjs --params 与 ADOPTED.json 的 commit 中此文件逐值对账。",
   "gates": [
@@ -105,6 +105,13 @@
       "direction": null,
       "class": "gate",
       "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MI-M.GAMMA",
+      "value": 0.02,
+      "direction": "min",
+      "class": "gate",
+      "limits": "挡不住：FMI 需从 pilot 数据估，当前 judge() 未暴露 B/U"
     }
   ]
 }
