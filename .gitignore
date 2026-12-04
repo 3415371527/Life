@@ -11,3 +11,11 @@ minecraft/server/libraries/
 minecraft/server/versions/
 minecraft/server/world/
 minecraft/server/*.jar
+
+# --- 2026-12-04 推送前清理：大二进制/构建产物/运行时数据 ---
+minecraft/.downloads/
+minecraft/server/mods/
+eval/server/
+*.tar.gz
+_amd_cleanup_backup_*/
+minecraft/server/world-backup-*/

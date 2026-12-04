@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+// AGENTS.md T0 2g 常量对账门。
+// 用法：
+//   node docs/redesign/cal/check-constants.mjs            # 对账 + 报告 PENDING-ARBITRATION
+//   node docs/redesign/cal/check-constants.mjs --strict   # 有 DIVERGENT/PENDING-ARBITRATION ⇒ exit 1
+//   node docs/redesign/cal/check-constants.mjs --mutate   # 变异测试：改一个常量必须被检出
+// 规则：
+//   1. constants.json 里每个 id 的 value 必须与代码常量一致（mismatch ⇒ exit 1）。
+//   2. 代码里出现但台账没有的数值 ⇒ exit 1（未登记数值不得进判据）。
+//   3. --strict：two_path=DIVERGENT 且 status=PENDING-ARBITRATION ⇒ exit 1（两路冲突未裁定不得跑官方标定）。
+//   4. 两路冲突且实现取了更松值 ⇒ 无论是否 strict 都 exit 1（AGENTS 2f）。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const LEDGER = path.join(here, 'constants.json');
+const CODE = path.join(here, 'cal-stat.mjs');
+
+function loadLedger() {
+  return JSON.parse(fs.readFileSync(LEDGER, 'utf8')).constants;
+}
+function loadCode() {
+  return fs.readFileSync(CODE, 'utf8');
+}
+function loadMaxt() {
+  return fs.readFileSync(path.join(here, 'cal-maxt.mjs'), 'utf8');
+}
+function loadMi() {
+  return fs.readFileSync(path.join(here, 'cal-mi.mjs'), 'utf8');
+}
+function loadFwer() {
+  return fs.readFileSync(path.join(here, 'cal-fwer.mjs'), 'utf8');
+}
+
+// 从代码里抓顶层常量对象（MI / MAXT / FWER / ALPHA）
+function parseCodeConsts(src) {
+  const out = {};
+  const grab = (name) => {
+    const m = new RegExp(`const ${name} = \\{([\\s\\S]*?)\\n\\};`).exec(src);
+    return m ? m[1] : null;
+  };
+  const num = (body, key) => {
+    if (!body) return undefined;
+    const m = new RegExp(`${key}:\\s*([0-9.eE+-]+)`).exec(body);
+    return m ? Number(m[1]) : undefined;
+  };
+  const arr = (body, key) => {
+    if (!body) return undefined;
+    const m = new RegExp(`${key}:\\s*\\[([^\\]]*)\\]`).exec(body);
+    return m ? m[1].split(',').map((x) => Number(x.trim())) : undefined;
+  };
+  const mi = grab('MI'), maxt = grab('MAXT'), fwer = grab('FWER');
+  out.ALPHA = Number(/const ALPHA = ([0-9.]+)/.exec(src)?.[1]);
+  out['CAL-MI-M.H_TOL'] = num(mi, 'H_TOL');
+  out['CAL-MI-M.SE_TOL'] = num(mi, 'SE_TOL');
+  out['CAL-MI-M.REF_M'] = num(mi, 'REF_M');
+  out['CAL-MI-M.N_REP'] = num(mi, 'N_REP');
+  out['CAL-MI-M.MIN_REF_GAP'] = num(mi, 'MIN_REF_GAP');
+  out['CAL-MI-M.COVER_MIN'] = num(mi, 'COVER_MIN');
+  out['CAL-MAXT-R.EPS_Q'] = num(maxt, 'EPS_Q');
+  out['CAL-MAXT-R.EPS_P'] = num(maxt, 'EPS_P');
+  out['CAL-MAXT-R.R_MAX'] = num(maxt, 'R_MAX');
+  out['CAL-MAXT-R.FWER_TOL'] = num(maxt, 'FWER_TOL');
+  out['CAL-MAXT-R.POWER_MIN'] = num(maxt, 'POWER_MIN');
+  out['CAL-FWER-α.FAM'] = arr(fwer, 'FAM');
+  out['CAL-FWER-α.NSIM'] = num(fwer, 'NSIM');
+  // cal-mi.mjs 的 PLAN（v4 起 MI 标定由该文件承担）
+  const miSrc = loadMi();
+  const pnum = (re) => { const m = re.exec(miSrc); return m ? Number(m[1]) : undefined; };
+  out['CAL-MI-M.H_TOL'] = pnum(/hHardCap:\s*([0-9.]+)/);
+  out['CAL-MI-M.REF_M'] = pnum(/Mmax:\s*([0-9]+)/);
+  out['CAL-MI-M.N_REP'] = pnum(/K:\s*([0-9]+),/);
+  out['CAL-MI-M.COVER_MARGIN'] = pnum(/coverMargin:\s*([0-9.]+)/);
+  const margin = out['CAL-MI-M.COVER_MARGIN'];
+  if (Number.isFinite(margin) && Number.isFinite(out.ALPHA)) {
+    out['CAL-MI-M.COVER_MIN'] = 1 - out.ALPHA - margin;
+  }
+  // cal-fwer.mjs 的 N（--run 的默认值）
+  const fwSrc = loadFwer();
+  const fnum = (re) => { const m = re.exec(fwSrc); return m ? Number(m[1]) : undefined; };
+  out['CAL-FWER-α.NSIM'] = fnum(/N:\s*quick \? 200 : ([0-9]+)/);
+  // cal-maxt.mjs 里的常量（v4 起 MAXT 标定由该文件承担）
+  const mx = loadMaxt();
+  const mnum = (re) => { const m = re.exec(mx); return m ? Number(m[1]) : undefined; };
+  out['CAL-MAXT-R.DELTA_MC'] = mnum(/const DELTA_MC = ([0-9.]+)/);
+  // R_MIN 是派生值 Math.max(...)；用两个分量复算后比对台账
+  const rp = mnum(/const R_P_MIN = Math\.ceil\(\(2 \* ALPHA \* \(1 - 2 \* ALPHA\)\) \/ DELTA_MC \*\* 2\)/);
+  const rq = mnum(/const R_Q_MIN = Math\.ceil\(\(Z99 \* Z99 \* ALPHA \* \(1 - ALPHA\)\) \/ DELTA_MC \*\* 2\)/);
+  const z99 = mnum(/const Z99 = ([0-9.]+)/);
+  const dMc = out['CAL-MAXT-R.DELTA_MC'];
+  const a = out.ALPHA;
+  if (Number.isFinite(z99) && Number.isFinite(dMc) && Number.isFinite(a)) {
+    const pMin = Math.ceil((2 * a * (1 - 2 * a)) / dMc ** 2);
+    const qMin = Math.ceil((z99 * z99 * a * (1 - a)) / dMc ** 2);
+    out['CAL-MAXT-R.R_MIN'] = Math.max(pMin, qMin);
+  }
+  return out;
+}
+
+function cmp(a, b) {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((x, i) => x === b[i]);
+  }
+  if (typeof a === 'number' && typeof b === 'number') {
+    return Math.abs(a - b) < 1e-12;
+  }
+  return a === b;
+}
+
+export function check({ strict = false, mutate = false } = {}) {
+  const ledger = loadLedger();
+  const code = parseCodeConsts(loadCode());
+  const problems = [];
+  const pending = [];
+  const byId = new Map(ledger.map((c) => [c.id, c]));
+
+  for (const c of ledger) {
+    const cv = code[c.id];
+    if (cv === undefined) {
+      // DEPRECATED 的常量允许不在代码里
+      if (c.status !== 'DEPRECATED') problems.push(`${c.id}: 台账有但代码未找到`);
+      continue;
+    }
+    const expected = mutate && c.id === 'CAL-MAXT-R.EPS_P' ? c.value * 2 : c.value; // 变异测试
+    if (!cmp(cv, expected)) {
+      problems.push(`${c.id}: 代码=${JSON.stringify(cv)} 台账=${JSON.stringify(c.value)}`);
+    }
+  }
+  // 代码里有但台账没有
+  for (const id of Object.keys(code)) {
+    if (!byId.has(id)) problems.push(`${id}: 代码有但台账未登记（未登记数值不得进判据）`);
+  }
+  // 两路冲突且实现取松 ⇒ 无条件失败
+  for (const c of ledger) {
+    if (c.two_path === 'DIVERGENT' && typeof c.stricter_value === 'number' && typeof c.value === 'number') {
+      const looser = c.value > c.stricter_value; // 数值越大越松（容差类）
+      if (looser && code[c.id] === c.value) {
+        problems.push(`${c.id}: 两路冲突，实现取了更松值 ${c.value}（严值为 ${c.stricter_value}）⇒ 违反 AGENTS 2f`);
+      }
+    }
+  }
+  // PENDING-ARBITRATION 汇总
+  for (const c of ledger) {
+    if (c.status === 'PENDING-ARBITRATION') pending.push(`${c.id} (two_path=${c.two_path})`);
+  }
+  return { problems, pending };
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const mutate = args.includes('--mutate');
+  const strict = args.includes('--strict');
+  const { problems, pending } = check({ strict, mutate });
+
+  if (mutate) {
+    const ok = problems.length > 0;
+    console.log(ok ? 'MUTATE-DETECTED (对账有效)' : 'MUTATE-NOT-DETECTED (对账无效!)');
+    for (const p of problems) console.log('  ', p);
+    process.exit(ok ? 0 : 1);
+  }
+
+  console.log(`CONSTANTS-CHECK ledger=${loadLedger().length} pendingArbitration=${pending.length}`);
+  if (pending.length) {
+    console.log('PENDING-ARBITRATION（两路冲突未裁定，官方标定前必须清零）:');
+    for (const p of pending) console.log('  -', p);
+  }
+  if (problems.length) {
+    for (const p of problems) console.log('CONSTANTS-FAIL:', p);
+    console.log(`CONSTANTS-CHECK FAIL problems=${problems.length}`);
+    process.exit(1);
+  }
+  if (strict && pending.length) {
+    console.log(`CONSTANTS-CHECK STRICT-FAIL pending=${pending.length}`);
+    process.exit(1);
+  }
+  console.log('CONSTANTS-CHECK PASS');
+  process.exit(0);
+}
+
+const isMain = !!process.argv[1] && path.basename(process.argv[1]) === path.basename(fileURLToPath(import.meta.url));
+if (isMain) main();

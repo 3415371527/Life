@@ -1,0 +1,1436 @@
+{
+  "version": "v6",
+  "requirements": [
+    {
+      "id": "EST-09-1",
+      "atomic_normative_text": "| #2 Rubin 退化 | M<2 不用 Rubin；B=0 用 z | **四种退化组合逐一冻结**（M=1 / B=0,U>0 / B>0,U=0 / 都=0） | **codex**（主路只覆盖两种） |",
+      "sentence_hash": "a9463026b42e",
+      "section": "0. 修法合并表",
+      "line": 14,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-1",
+      "atomic_normative_text": "| #9 NOT-ESTIMABLE 聚合 | 可估子集 + 报比例 | **世界集合 `W_0` 预冻结；任一不可估 ⇒ 主聚合 NOT-ESTIMABLE；子集只 DESCRIPTIVE-ONLY** | **codex**（更严：不允许按可估子集重算主门） |",
+      "sentence_hash": "4d6e3339b682",
+      "section": "0. 修法合并表",
+      "line": 16,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-1",
+      "atomic_normative_text": "| #9 时间网格 | 必须 | 同 + **固定优先级判定**（越限 FAIL > 不可估 NOT-ESTIMABLE > PASS） | **codex**（优先级明确） |",
+      "sentence_hash": "21c6fea0230e",
+      "section": "0. 修法合并表",
+      "line": 17,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-1",
+      "atomic_normative_text": "| 前提门回退冲突 | 三态映射 | **fail-closed**：S 门失败 ⇒ `INDETERMINATE(PREREQ-S-FAIL)`，下游 `NOT-ESTIMABLE` | **codex** |",
+      "sentence_hash": "1b3a9283d91e",
+      "section": "0. 修法合并表",
+      "line": 20,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "LEAK-1",
+      "atomic_normative_text": "| **新增 BLOCKING** | 未提 | **标定—评估泄漏**：看过确认性结果后形成的门限/网格/世界集合/插补模型/多重性分组不得再用于同批数据 | **codex（主路漏项）** |",
+      "sentence_hash": "6ac6ab094d7d",
+      "section": "0. 修法合并表",
+      "line": 22,
+      "acceptance_ids": [
+        "g",
+        "h"
+      ],
+      "execution_phase": "execution",
+      "required_artifact": "audit-log",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-02",
+      "atomic_normative_text": "`obs`、`imp`、`bnd` 是**同一个 `Δ_w = μ_{w1} − μ_{w0}` 的三种识别与估计方法**，不是三个可事后择优的 estimand。",
+      "sentence_hash": "e8b16fc2dd09",
+      "section": "1.1 唯一 estimand（`EST-02`）",
+      "line": 27,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-04",
+      "atomic_normative_text": "确认性双主分析固定为 `imp + bnd`；`obs` 仅作诊断，不得替代任一主分析。",
+      "sentence_hash": "15cd285116fc",
+      "section": "1.1 唯一 estimand（`EST-02`）",
+      "line": 28,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-03",
+      "atomic_normative_text": "设世界 `w`、臂 `a` 的设计目标人数 `N_wa > 0` 固定且已知，纳入概率 `π_wai > 0`，观测指示 `R_wai`。",
+      "sentence_hash": "f395526f6eb8",
+      "section": "1.2 HT 定义（`EST-03`）",
+      "line": 31,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-03-L32",
+      "atomic_normative_text": "HT 分母**固定为 `N_wa`**，不得改成随缺失变化的权重和。",
+      "sentence_hash": "8f8044277ed0",
+      "section": "1.2 HT 定义（`EST-03`）",
+      "line": 32,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-05-REF",
+      "atomic_normative_text": "所有区间使用多重性表为该分析预先分配的 `α_w`（分配规则见 §6.4）。",
+      "sentence_hash": "6ecc28a93010",
+      "section": "1.2 HT 定义（`EST-03`）",
+      "line": 36,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-05",
+      "atomic_normative_text": "obs 估计**遇缺失即停止**，不能把缺失填成零；实际计算仅用 `R=1` 的项。",
+      "sentence_hash": "4e6482a526bb",
+      "section": "1.3 obs 口径（`EST-05`）",
+      "line": 39,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-05-L40",
+      "atomic_normative_text": "方差以**独立集群**为重采样/线性化单位；每臂至少两个独立集群，否则确认性方差 `NOT-ESTIMABLE`。",
+      "sentence_hash": "0d7455502b39",
+      "section": "1.3 obs 口径（`EST-05`）",
+      "line": 40,
+      "acceptance_ids": [
+        "a",
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-05-L41",
+      "atomic_normative_text": "区间用预冻结的 Satterthwaite df（独立臂）或 `n_c−1`（配对）；**不得**据结果切换正态/t/bootstrap。",
+      "sentence_hash": "0fe1e063ff6d",
+      "section": "1.3 obs 口径（`EST-05`）",
+      "line": 41,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-06",
+      "atomic_normative_text": "对 `m=1..M`：在同一冻结插补模型下生成完整数据，**在第 m 套数据内算 `Δ^(m)_w` 及其完整设计方差 `U^(m)_w`**；**不得分别 pool 两臂后再相减**。",
+      "sentence_hash": "1e3eda94390d",
+      "section": "1.4 imp 口径（`EST-06`）",
+      "line": 44,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-06-L50",
+      "atomic_normative_text": "**符号冻结**：`B` 专指插补间方差；bootstrap/max-t 次数另记 `R`。",
+      "sentence_hash": "c48c7fe0b14c",
+      "section": "1.4 imp 口径（`EST-06`）",
+      "line": 50,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-2",
+      "atomic_normative_text": "| `M=1` | `NOT-ESTIMABLE`；**不得**令 `ν=∞`，**不得**退回单插补 t 区间 |",
+      "sentence_hash": "c074385ea53d",
+      "section": "1.5 imp 退化规则（`EST-07`，逐一冻结）",
+      "line": 55,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-3",
+      "atomic_normative_text": "| `M≥2, B=0, Ū>0` | 按极限 `T=Ū`、`ν=+∞`，用正态分位 |",
+      "sentence_hash": "164212c968f7",
+      "section": "1.5 imp 退化规则（`EST-07`，逐一冻结）",
+      "line": 56,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-4",
+      "atomic_normative_text": "| `M≥2, B>0, Ū=0` | `ν=M−1`，正常计算 |",
+      "sentence_hash": "f8901d0e53de",
+      "section": "1.5 imp 退化规则（`EST-07`，逐一冻结）",
+      "line": 57,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-5",
+      "atomic_normative_text": "| `B=Ū=0` | 除非设计层面证明方差恒为零，否则 `NOT-ESTIMABLE`；**不得**输出零宽区间 |",
+      "sentence_hash": "db8920fbbf0c",
+      "section": "1.5 imp 退化规则（`EST-07`，逐一冻结）",
+      "line": 58,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-6",
+      "atomic_normative_text": "| 任一 `Q_m,U_m,B,T` 非有限或 `U_m<0` | `NOT-ESTIMABLE` + 记录数值错误 |",
+      "sentence_hash": "9cec4ad1e11a",
+      "section": "1.5 imp 退化规则（`EST-07`，逐一冻结）",
+      "line": 59,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08",
+      "atomic_normative_text": "冻结 `Z ∈ [z^L, z^U]`。分别令全部缺失取 `z^L, z^U`，得每臂 `μ̂⁻_wa, μ̂⁺_wa`。",
+      "sentence_hash": "58d594e96d6d",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 63,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L67",
+      "atomic_normative_text": "**不取中点作效应估计，不对中点做显著性检验**。",
+      "sentence_hash": "f85d77cc45dd",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 67,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L68",
+      "atomic_normative_text": "联合覆盖：固定次数 `R` 的联合重抽样，第 r 次得 `(L̂*_w, Û*_w)` 与 `(s*_L, s*_U)`。",
+      "sentence_hash": "b3e5d1731ee5",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 68,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L69",
+      "atomic_normative_text": "**联合覆盖的构造（修 codex：覆盖事件必须是真值参数，不是估计量）**。",
+      "sentence_hash": "fff6936b40b3",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 69,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L70",
+      "atomic_normative_text": "我们要一个区间 `[a_w, b_w]` 使 `P( a_w ≤ L_w 且 U_w ≤ b_w ) ≥ 1−α`，其中 `L_w, U_w` 是真实识别界。",
+      "sentence_hash": "ddcb20308d8b",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 70,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L71",
+      "atomic_normative_text": "**证明义务**（标定阶段执行）：用已知真值的模拟，验证 `P( a_w ≤ L_w 且 U_w ≤ b_w ) ≥ 1−α`（按世界层聚类重抽样）。**未验证或验证失败 ⇒ 该区间 `NOT-ESTIMABLE`**。",
+      "sentence_hash": "df3686134e17",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 83,
+      "acceptance_ids": [
+        "b",
+        "g"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L72",
+      "atomic_normative_text": "同一区间公式；须在标定阶段冻结并验证。",
+      "sentence_hash": "60bf6400a832",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 89,
+      "acceptance_ids": [
+        "b",
+        "g"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-08-L73",
+      "atomic_normative_text": "区间须有限且 `a_w ≤ b_w`，否则 `NOT-ESTIMABLE`。",
+      "sentence_hash": "a166c465ebae",
+      "section": "1.6 bnd 口径（`EST-08`）",
+      "line": 91,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-7",
+      "atomic_normative_text": "| `N_wa=0`（设计目标臂为空） | 该世界 `NOT-ESTIMABLE` |",
+      "sentence_hash": "d3b574424413",
+      "section": "1.7 HT 空臂（`EST-09`，三种情况）",
+      "line": 96,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-8",
+      "atomic_normative_text": "| `N_wa>0` 但该臂无任何观测 | obs 与 imp 的确认性点估计均 `NOT-ESTIMABLE`；**不得**把 HT 分子零解释为均值为零 |",
+      "sentence_hash": "e43c24daa351",
+      "section": "1.7 HT 空臂（`EST-09`，三种情况）",
+      "line": 97,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09-9",
+      "atomic_normative_text": "| bnd：设计人数/纳入概率/结果支持集完整已知 | 全缺失臂用最大允许识别界；否则 `NOT-ESTIMABLE` |",
+      "sentence_hash": "f87f6e5cafff",
+      "section": "1.7 HT 空臂（`EST-09`，三种情况）",
+      "line": 98,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EST-09",
+      "atomic_normative_text": "任何以权重和为分母的实现若分母为零 ⇒ 直接 `NOT-ESTIMABLE`，**不得**加 epsilon 或设对比为零。",
+      "sentence_hash": "4285bcd8ae6b",
+      "section": "1.7 HT 空臂（`EST-09`，三种情况）",
+      "line": 100,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-05",
+      "atomic_normative_text": "MI 与界限**均为确认性主分析**，采用 **intersection-union 合取**：",
+      "sentence_hash": "8ebc9a5214c8",
+      "section": "1.8 双主合取（`MIS-05`）",
+      "line": 103,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-2",
+      "atomic_normative_text": "- 任一不可估 ⇒ 联合确认性结论 `NOT-ESTIMABLE`",
+      "sentence_hash": "2da80d47061b",
+      "section": "1.8 双主合取（`MIS-05`）",
+      "line": 104,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-3",
+      "atomic_normative_text": "- 等效结论要求二者均 `EQUIVALENT`",
+      "sentence_hash": "127b2678ebd8",
+      "section": "1.8 双主合取（`MIS-05`）",
+      "line": 105,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-4",
+      "atomic_normative_text": "- 预注册方向的非等效结论要求二者均 `NON-EQUIVALENT + EXPECTED`",
+      "sentence_hash": "aca91bbf79af",
+      "section": "1.8 双主合取（`MIS-05`）",
+      "line": 106,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS---1",
+      "atomic_normative_text": "- 其余组合 ⇒ `INDETERMINATE`；方向冲突加原因码 `CONFLICT`",
+      "sentence_hash": "76804c76940c",
+      "section": "1.8 双主合取（`MIS-05`）",
+      "line": 107,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "MIS-05-L2",
+      "atomic_normative_text": "- **不取有利者、不合并 p 值、不求区间交集、不额外做一次事后多重性校正**。",
+      "sentence_hash": "0dcc795f4e1e",
+      "section": "1.8 双主合取（`MIS-05`）",
+      "line": 108,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "statistics",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-01",
+      "atomic_normative_text": "`SRC-01`：每个**规范性条款**（含「必须/不得/若…则/判为/置为/记作」）必须有唯一 ID 标签（形如双方括号包裹的大写标识符）；纯解释段落标 `INFORMATIVE` 不需 ID。",
+      "sentence_hash": "49ce61fee997",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 112,
+      "acceptance_ids": [
+        "c",
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-02",
+      "atomic_normative_text": "`SRC-02`：`check-ids.mjs` 生成 §A（ID/句哈希/行号/摘要）并核对：重复 ID、规范性句无 ID、一行多 ID、悬空、PENDING —— **任一非零 ⇒ exit 1**。",
+      "sentence_hash": "d8d10787e4db",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 113,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-04",
+      "atomic_normative_text": "`SRC-04`：唯一需求源 = `docs/redesign/requirements-v6.json`，由 `gen-requirements.mjs` **从正文机械提取**（不手填）。",
+      "sentence_hash": "5439ba39bc1f",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 114,
+      "acceptance_ids": [
+        "c",
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-05",
+      "atomic_normative_text": "`SRC-05`：`gen-requirements.mjs` 须断言 A1–A5：每个 ID 在正文与 JSON 各恰好一次；`atomic_normative_text` 非空且哈希与正文一致；每条至少映射一个验收条款 (a)–(i)；无 PENDING/TBD/空字段。任一失败 ⇒ exit 1。",
+      "sentence_hash": "13481df1b1b5",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 115,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-06",
+      "atomic_normative_text": "`SRC-06`：四产物哈希（正文 / requirements.json / 核对脚本 / 核对输出）写入 `requirements-v6.sha256`；正文或脚本改动后哈希必变，须重跑。",
+      "sentence_hash": "9003357ca11d",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 116,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-03",
+      "atomic_normative_text": "`SRC-03`：脚本须通过**变异测试**（`--mutate` 注入 missing/duplicate/pending，核对必须失败），否则核对本身无效。",
+      "sentence_hash": "e0845971f6d9",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 117,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-02-L102",
+      "atomic_normative_text": "**本稿执行结果**：见 §A/§B（脚本输出，非手填）。",
+      "sentence_hash": "8e06f95fe461",
+      "section": "2. 归属门（`SRC-01/02/03`）",
+      "line": 119,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-1",
+      "atomic_normative_text": "| A 揭盲前 | 匿名技术记录 | 按预注册技术标准排除/重跑；冻结 `T_0` | 唯一原确认性分析集 |",
+      "sentence_hash": "6dbec9b0f514",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 125,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-2",
+      "atomic_normative_text": "| B 原分析揭盲 | 方向可见 | 计算并封存；不得回改 `T_0` | 原确认性结果永久保留 |",
+      "sentence_hash": "9220f8f9ee91",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 126,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-03",
+      "atomic_normative_text": "| C 异常审计 | 触发者可见；独立判定者不可见 | 仅凭去结局、去臂标签技术记录定 `T_1` | 事后敏感性 |",
+      "sentence_hash": "891531055c45",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 127,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-3",
+      "atomic_normative_text": "| D 独立验证 | 冻结 `T_1` 规则后重新随机化 | 新世界、新种子；先冻结规则再揭盲 | 见 `BLIND-04` |",
+      "sentence_hash": "ff8face0849f",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 128,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-04",
+      "atomic_normative_text": "`BLIND-04`：D 阶段**只**对「由看过方向者形成的事后修正」恢复确认性资格。",
+      "sentence_hash": "a5955156dfa6",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 130,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-04-L114",
+      "atomic_normative_text": "若原始数据完整性本身被破坏（日志缺失/篡改）⇒ 原实验作废，D 只能支持新实验，**不能 retroactively 修复原实验**。",
+      "sentence_hash": "3689e84f2672",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 131,
+      "acceptance_ids": [
+        "i"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "BLIND-04-L115",
+      "atomic_normative_text": "D 阶段**必须完整复用所有统计门**（新终点/新模型/新门限都须在 D 前冻结）。",
+      "sentence_hash": "050e28836c3f",
+      "section": "3. 四阶段盲态（`BLIND-01..04`）",
+      "line": 132,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-01",
+      "atomic_normative_text": "令有效区间 `C=[L,U]`、预冻结等效区 `Θ=[θ_−,θ_+]`，按顺序分类：",
+      "sentence_hash": "96966c9cc2c9",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 136,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-2",
+      "atomic_normative_text": "| `NOT-ESTIMABLE` | 前提失败 / 区间无法构造 / 端点非有限 / `L>U` |",
+      "sentence_hash": "b3fd7fb2da51",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 140,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-3",
+      "atomic_normative_text": "| `EQUIVALENT` | `θ_− ≤ L` 且 `U ≤ θ_+` |",
+      "sentence_hash": "3a6ecdba9995",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 141,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-4",
+      "atomic_normative_text": "| `NON-EQUIVALENT` | `U < θ_−` 或 `L > θ_+`（**不区分方向**） |",
+      "sentence_hash": "fecab680eef6",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 142,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-5",
+      "atomic_normative_text": "| `INDETERMINATE` | 其余全部（部分重叠、跨整个 Θ、仅端点相接但不满足包含） |",
+      "sentence_hash": "820fda7dba30",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 143,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-01-L128",
+      "atomic_normative_text": "**方向标签**（非决策，附加在 `NON-EQUIVALENT` 上）：`BELOW`（`U<θ_−`）/ `ABOVE`（`L>θ_+`）；与预注册方向比较得 `EXPECTED` / `REVERSED`。",
+      "sentence_hash": "30d00c727eed",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 145,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-01-L129",
+      "atomic_normative_text": "科学结论另写 `SUPPORTED-DIRECTION` 或 `REVERSED-NON-EQUIVALENT`，**不增加第五种区间状态**。",
+      "sentence_hash": "b732dd0b9581",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 146,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-01-L131",
+      "atomic_normative_text": "**穷尽性验证**（主路脚本，区间扫描 `L,U ∈ [−3,3]` 步长 0.25、`s∈{±1}`）：无未分类点，四态 + 方向标签穷尽。",
+      "sentence_hash": "a8df40419e86",
+      "section": "4. 状态机（`EQ-01`，四态 + 方向标签）",
+      "line": 148,
+      "acceptance_ids": [
+        "b",
+        "d"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-02",
+      "atomic_normative_text": "世界集合 `W_0` **必须在看结果前冻结**，主聚合等权：",
+      "sentence_hash": "fec3620a0f43",
+      "section": "5.1 世界聚合（`EQ-02`）",
+      "line": 153,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-02-L2",
+      "atomic_normative_text": "- 只有全部 `w∈W_0` 的对应量可估，主聚合才可估。",
+      "sentence_hash": "90c026786f6f",
+      "section": "5.1 世界聚合（`EQ-02`）",
+      "line": 157,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-6",
+      "atomic_normative_text": "- 任一世界 `NOT-ESTIMABLE` ⇒ 对应主聚合 `NOT-ESTIMABLE`",
+      "sentence_hash": "185bb21cfb1f",
+      "section": "5.1 世界聚合（`EQ-02`）",
+      "line": 158,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-7",
+      "atomic_normative_text": "- **不得**记零、按可估世界重新归一、按吞吐量加权、或用 MI 插补世界级残差。",
+      "sentence_hash": "e8035a0885ad",
+      "section": "5.1 世界聚合（`EQ-02`）",
+      "line": 159,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-8",
+      "atomic_normative_text": "- 可另报可估子集均值，但须标 `DESCRIPTIVE-ONLY` + 报 `k/|W_0|` + 不可估世界 ID；**不得进入门或状态机**。",
+      "sentence_hash": "b4d22bf0ff8c",
+      "section": "5.1 世界聚合（`EQ-02`）",
+      "line": 160,
+      "acceptance_ids": [
+        "f"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-9",
+      "atomic_normative_text": "- 已完全可估但超门限的世界是 `FAIL`，**不得**借不可估规则删除。",
+      "sentence_hash": "0dd8b1eb2725",
+      "section": "5.1 世界聚合（`EQ-02`）",
+      "line": 161,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-03",
+      "atomic_normative_text": "删除「若守恒须逐时刻成立」。守恒门是所有相关世界的**必备前提**。",
+      "sentence_hash": "f449123f3c25",
+      "section": "5.2 时间网格（`EQ-03`，无条件必须） [[EQ---1]]",
+      "line": 164,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-03-L148",
+      "atomic_normative_text": "每世界预冻结网格 `G_w = {t_w0, ..., t_wK_w}`，**不得**看完轨迹后删点/缩窗/改步长。",
+      "sentence_hash": "d2ae2f554ff2",
+      "section": "5.2 时间网格（`EQ-03`，无条件必须） [[EQ---1]]",
+      "line": 165,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-03-L149",
+      "atomic_normative_text": "每网格点算同一预注册残差 `r_wk` 与吞吐 `J_wk`：`J_wk ≤ J_min`、网格点缺失、残差非有限 ⇒ 该点 `NOT-ESTIMABLE`；可估点须 `|r_wk| ≤ ε_time`。",
+      "sentence_hash": "61a47628e214",
+      "section": "5.2 时间网格（`EQ-03`，无条件必须） [[EQ---1]]",
+      "line": 166,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-03-L150",
+      "atomic_normative_text": "**总门固定优先级**：① 任一可估点或可估聚合越限 ⇒ `FAIL`；② 否则任一必需点或主聚合不可估 ⇒ `NOT-ESTIMABLE`；③ 全部可估且未越限 ⇒ `PASS`。",
+      "sentence_hash": "1dbafb962bd2",
+      "section": "5.2 时间网格（`EQ-03`，无条件必须） [[EQ---1]]",
+      "line": 167,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "EQ-04",
+      "atomic_normative_text": "配对世界轨迹差 `d_w(t)` 的世界层 bootstrap 同时 95% 置信带 ⊂ `±τ_R(t)`；只验 AUC/终点 ⇒ 结论缩窄。",
+      "sentence_hash": "840dcb657700",
+      "section": "5.3 钳制（`EQ-04`）",
+      "line": 170,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-00",
+      "atomic_normative_text": "**前提门先于确认性序贯**，结论 = `前提门(全 PASS) ∧ 序贯门(PASS)`。",
+      "sentence_hash": "613cb6f29965",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 175,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-00-L159",
+      "atomic_normative_text": "前提门：`P-QC`（盲态 QC）、`P-CTRL`（阻断期+洗脱后非特异）、`P-COMP`（损伤可比 `S`）。",
+      "sentence_hash": "86b78c44f648",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 176,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-00-L160",
+      "atomic_normative_text": "**回退规则（唯一）**：",
+      "sentence_hash": "196dc3c80286",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 177,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-00-L163",
+      "atomic_normative_text": "| 全 PASS | 按序贯判定 |",
+      "sentence_hash": "07ce1149e4b3",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 180,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-2",
+      "atomic_normative_text": "| 任一 `FAIL` | `INDETERMINATE(PREREQ-*-FAIL)`；下游确认性估计/区间/p 值/状态**全部 `NOT-ESTIMABLE`** |",
+      "sentence_hash": "fff5a728494d",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 181,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-3",
+      "atomic_normative_text": "| 任一 `INDETERMINATE` | 同上，原因码 `PREREQ-*-INDETERMINATE` |",
+      "sentence_hash": "1b917321c183",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 182,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "COMP-02",
+      "atomic_normative_text": "`S` 门失败时 `L_N, L_O` 若可算可分别报告数值，但统一标 `DESCRIPTIVE-DIAGNOSTIC-ONLY`，**不得**附确认性区间或用于挽救主结论。",
+      "sentence_hash": "7b2b8e71a35f",
+      "section": "6.1 前提门（`GATE-00`，fail-closed）",
+      "line": 184,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "measurement",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-01",
+      "atomic_normative_text": "`G-POS → G-LN → G-OLD-EQ → G-SPEC`，每步双侧 95% CI，前步过才下一步；家族内**不做 Holm**（固定序贯本身控 FWER）。",
+      "sentence_hash": "e7d9662056aa",
+      "section": "6.2 确认性序贯（`GATE-01`）",
+      "line": 187,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-06",
+      "atomic_normative_text": "**时间门与能量子族的关系（冻结，修 codex）：** §5.2 的 `FAIL/NOT-ESTIMABLE/PASS` 是**能量门本身的判定**；§6.3 的 max-t→Holm 是**把能量子族作为 F4 的一个成员**进入顶层多重性。二者是**前提与检验**关系：能量门 `FAIL` ⇒ 该子族 p 值记 1（最保守），不进入 Holm 的显著侧；能量门 `NOT-ESTIMABLE` ⇒ 该子族 p 值 `NOT-ESTIMABLE`，F4 整体 `NOT-ESTIMABLE`；能量门 `PASS` ⇒ 用其 max-t 校正后 p 值进入 Holm。",
+      "sentence_hash": "d7ae0dfcafcc",
+      "section": "6.3 层级方法（`GATE-02/03`）",
+      "line": 191,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-02",
+      "atomic_normative_text": "能量双检是**同一确认性子族**，两项都要求通过（交集并检验）：各自对时间网格做 **max-t**，子族 p 值取两项校正后 p 值的**较大者**；该子族 p 值再与其他顶层族一起进入 **F4 Holm**。",
+      "sentence_hash": "305085f2e261",
+      "section": "6.3 层级方法（`GATE-02/03`）",
+      "line": 193,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-02-L177",
+      "atomic_normative_text": "max-t 的重抽样单位/次数/种子/分位算法在标定阶段冻结；**无法合法实施 ⇒ 该族 `NOT-ESTIMABLE`，不得事后切换 Bonferroni**。",
+      "sentence_hash": "ef594b8b4868",
+      "section": "6.3 层级方法（`GATE-02/03`）",
+      "line": 194,
+      "acceptance_ids": [
+        "a",
+        "g"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-02-L178",
+      "atomic_normative_text": "**删除「Holm 或单族同时 CI」的选择**：确认性决策只走上述层级 p 值程序；同时 CI 只能由同一检验族反演，**不能作为另一套择优通道**。",
+      "sentence_hash": "510bcfe6f3ec",
+      "section": "6.3 层级方法（`GATE-02/03`）",
+      "line": 195,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-05",
+      "atomic_normative_text": "**`α_w` 分配规则（冻结）**：",
+      "sentence_hash": "a2378bb201d6",
+      "section": "6.4 唯一方法表（`GATE-04`）",
+      "line": 199,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-05-L1",
+      "atomic_normative_text": "- 每个**分析**（MI / bnd / 各子通路 / 能量子族）在 §6.4 表中**恰好属于一族**，其 `α_w` = 该族的总 α 除以该族成员数（Bonferroni 上限），或由该族的序贯/Holm 程序内部确定。",
+      "sentence_hash": "5fe8dbc04fc5",
+      "section": "6.4 唯一方法表（`GATE-04`）",
+      "line": 200,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-05-L2",
+      "atomic_normative_text": "- **族总 α = 0.05**（双侧）；同一分析不得跨族。",
+      "sentence_hash": "eb22a32732f7",
+      "section": "6.4 唯一方法表（`GATE-04`）",
+      "line": 201,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-05-L3",
+      "atomic_normative_text": "- **分析→族映射表**（冻结）：",
+      "sentence_hash": "03d7a8431e44",
+      "section": "6.4 唯一方法表（`GATE-04`）",
+      "line": 202,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-04-L",
+      "atomic_normative_text": "| 族 | 成员 | 方法（唯一） | |",
+      "sentence_hash": "d29269ba454c",
+      "section": "6.4 唯一方法表（`GATE-04`）",
+      "line": 213,
+      "acceptance_ids": [
+        "c"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "GATE-04",
+      "atomic_normative_text": "§5.2/§5.3 只能**引用**本表，不得另立规则。",
+      "sentence_hash": "51e9cb71b993",
+      "section": "6.4 唯一方法表（`GATE-04`）",
+      "line": 222,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "decision",
+      "required_artifact": "v6-body",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-01",
+      "atomic_normative_text": "每个数值门须有一行；**计划表不能替代标定结果**，确认性揭盲前须填好冻结值、产物哈希、适用范围。",
+      "sentence_hash": "4d07d1d39172",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 226,
+      "acceptance_ids": [
+        "d",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-01-L195",
+      "atomic_normative_text": "标定种子/世界/轨迹与最终评估**完全分离**。",
+      "sentence_hash": "6853c56acb3a",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 227,
+      "acceptance_ids": [
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-1",
+      "atomic_normative_text": "| `CAL-THRU-Jmin` | 吞吐可估下限 | 数值噪声轨迹、空载对照、≥2 档细化网格 | 估零信号噪声分布与细化稳定性 | 全部世界/时间点 | 无法区分 ⇒ 相关门不可估，先修仪器，**不降门** | 仪器标定 |",
+      "sentence_hash": "665fcf978914",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 231,
+      "acceptance_ids": [
+        "e",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-2",
+      "atomic_normative_text": "| `CAL-ENERGY-εtime` | 逐时刻残差门 | 精确守恒轨迹、已知破缺阳性对照、分辨率细化 | 同时检验假通过率与漏检率 | 所有 `G_w` | 无合格窗 ⇒ 能量门不可估，停确认性运行 | 仪器标定 |",
+      "sentence_hash": "486492b04381",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 232,
+      "acceptance_ids": [
+        "e",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-3",
+      "atomic_normative_text": "| `CAL-ENERGY-AGG` | 聚合门 | 同上 + 多世界异质场景 | 验证聚合不掩盖单世界/单时刻破缺 | 世界主聚合 | 掩盖 ⇒ 保留逐时刻 FAIL 优先，聚合不得单独放行 | 仪器标定 |",
+      "sentence_hash": "8da5087e6673",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 233,
+      "acceptance_ids": [
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-4",
+      "atomic_normative_text": "| `CAL-GRID-Gw` | 时间网格 | 事件时间尺度、步长减半轨迹、峰值/间断位置 | ≥2 档细化比较，结论与最大残差须稳定 | 每世界/世界类 | 不稳定 ⇒ 网格不可估，继续细化 | 设计标定 |",
+      "sentence_hash": "ad1de62cc43f",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 234,
+      "acceptance_ids": [
+        "f",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-5",
+      "atomic_normative_text": "| `CAL-MI-M` | 插补套数 | 不同缺失率、整臂缺失、近零信息 | 检查 Rubin 方差/df/区间稳定性 | imp 主分析 | 不稳定 ⇒ imp 不可估，**不降至单插补** | 统计标定 |",
+      "sentence_hash": "a6014a8fd0d7",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 235,
+      "acceptance_ids": [
+        "b",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-6",
+      "atomic_normative_text": "| `CAL-MAXT-R` | max-t 次数 | 相关时间网格 null、破缺阳性对照、集群结构 | 模拟族内错误率与检出力 | 能量子族 | 失败 ⇒ 该族不可估，不改换事后校正 | 统计标定 |",
+      "sentence_hash": "9715e1e8edc4",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 236,
+      "acceptance_ids": [
+        "e",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-7",
+      "atomic_normative_text": "| `CAL-EQUIV-Θ` | 等效区 | 最高目标所需最小科学意义效应、仪器分辨力 | **揭盲前由科学意义确定**，不用 null 反推 | 全部状态判定 | 给不出 ⇒ 禁止等效结论 | 设计冻结 |",
+      "sentence_hash": "f0726f4bc182",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 237,
+      "acceptance_ids": [
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-01-L235",
+      "atomic_normative_text": "| `CAL-BND-COV` | bnd 联合覆盖率 | 已知真值 `(L_w,U_w)` 的模拟、世界层聚类重抽样 | 验证 `P(a_w≤L_w ∧ U_w≤b_w) ≥ 1−α`；不达标则扩 R 或换非学生化后备并重验 | bnd 主分析 | 验证失败 ⇒ bnd 区间 `NOT-ESTIMABLE`，不得声称无假设稳健 | 统计标定 |",
+      "sentence_hash": "ed90f07f1785",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 238,
+      "acceptance_ids": [
+        "b",
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-8",
+      "atomic_normative_text": "| `CAL-CLAMP-τR` | 钳制轨迹等效包络 `τ_R(t)` | 配对世界的钳制/未钳制轨迹差、仪器分辨率、步长细化 | 检验等效包络不掩盖真实动力学差异；包络须由独立变异度与生物学意义确定 | 钳制实验全部时间点 | 无法给出有意义的 `τ_R(t)` ⇒ 钳制等效结论不可得 | 设计标定 |",
+      "sentence_hash": "68eecdd2d598",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 239,
+      "acceptance_ids": [
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "CAL-9",
+      "atomic_normative_text": "| `CAL-FWER-α` | 族集合/α/Holm 顺序 | 完整相关 null、各族最小/最大臂数 | 验证层级 max-t→Holm 的 FWER | 全部确认性族 | 超 FWER ⇒ 冻结执行，修方法后重新独立标定 | 统计标定 |",
+      "sentence_hash": "7b6204b9ed6a",
+      "section": "7. 标定计划（`CAL-01`，满足 (g)）",
+      "line": 240,
+      "acceptance_ids": [
+        "g"
+      ],
+      "execution_phase": "calibration",
+      "required_artifact": "calibration-protocol",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "LEAK-01",
+      "atomic_normative_text": "**所有看过确认性评估结果后形成的门限、网格、世界集合、插补模型、多重性分组或算法选择，均不得再用于同批数据的确认性结论。**",
+      "sentence_hash": "5ac473829b4a",
+      "section": "8. 标定—评估泄漏（`LEAK-01`，新增 BLOCKING）",
+      "line": 244,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "execution",
+      "required_artifact": "audit-log",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "LEAK-01-L212",
+      "atomic_normative_text": "若开发/标定阶段接触了评估结果 ⇒ **必须重新冻结版本**并使用全新预注册评估种子/世界；**不能仅把原脚本重跑一次**。",
+      "sentence_hash": "6970911986bd",
+      "section": "8. 标定—评估泄漏（`LEAK-01`，新增 BLOCKING）",
+      "line": 245,
+      "acceptance_ids": [
+        "d",
+        "g"
+      ],
+      "execution_phase": "execution",
+      "required_artifact": "audit-log",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "LEAK-01-L213",
+      "atomic_normative_text": "NaN、Inf、负方差、区间反向、缺失世界/时间点、脚本异常**均不得被过滤**；决策程序遇未预见组合只能返回 `NOT-ESTIMABLE(UNHANDLED-CASE)`，**不得默认 PASS**。",
+      "sentence_hash": "b204c3424b34",
+      "section": "8. 标定—评估泄漏（`LEAK-01`，新增 BLOCKING）",
+      "line": 246,
+      "acceptance_ids": [
+        "b",
+        "d"
+      ],
+      "execution_phase": "execution",
+      "required_artifact": "audit-log",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "LEAK-01-L214",
+      "atomic_normative_text": "须用最小单元测试覆盖：反向非等效、端点相接、`M=1`、`B=0`、空臂、部分世界不可估、部分时间点越限。",
+      "sentence_hash": "0e89b66cbbd0",
+      "section": "8. 标定—评估泄漏（`LEAK-01`，新增 BLOCKING）",
+      "line": 247,
+      "acceptance_ids": [
+        "b"
+      ],
+      "execution_phase": "execution",
+      "required_artifact": "audit-log",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-02-L9",
+      "atomic_normative_text": "§A 稳定 ID 表与 §B 双向核对**不嵌入本文件**，以避免「快照与正文不一致却自称零错误」。",
+      "sentence_hash": "11ffafbbd79e",
+      "section": "附：§A/§B 的生成方式（不嵌入快照）",
+      "line": 251,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-02-L10",
+      "atomic_normative_text": "复跑命令与判定：",
+      "sentence_hash": "4d958befa350",
+      "section": "附：§A/§B 的生成方式（不嵌入快照）",
+      "line": 253,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "SRC-02-L11",
+      "atomic_normative_text": "**本稿最后一次运行的实测结果**（可复跑核对）：",
+      "sentence_hash": "2d2033e7798e",
+      "section": "附：§A/§B 的生成方式（不嵌入快照）",
+      "line": 259,
+      "acceptance_ids": [
+        "d",
+        "f"
+      ],
+      "execution_phase": "design-gate",
+      "required_artifact": "check-ids.mjs + requirements-v6.json",
+      "status": "ACTIVE"
+    }
+  ]
+}

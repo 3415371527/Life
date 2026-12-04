@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "frozen_at": "2026-12-04",
+  "rule": "隔离单位=世界/数据生成单元；C/V/E 世界集合互不相交；E 段封存不得有产物。pilot 与 official 必须在 C 段内也不相交。",
+  "segments": {
+    "C": { "range": ["C-0001", "C-99999"], "purpose": "标定", "allowed_params": "全部标定参数" },
+    "V": { "range": ["V-0001", "V-99999"], "purpose": "验证/敏感性", "allowed_params": "仅验证已冻结参数" },
+    "E": { "range": ["E-0001", "E-99999"], "purpose": "确认性评估", "allowed_params": "无（SEALED-UNUSED）", "sealed": true }
+  },
+  "pilot_world_range": ["C-0001", "C-09999"],
+  "official_min_world": "C-50000",
+  "note": "v2：C 段扩到 5 位（标定需要上万合成世界）；pilot 固定 C-0001..C-09999，official 必须 ≥C-50000，两者不相交。"
+}

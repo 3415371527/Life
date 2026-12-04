@@ -1,0 +1,78 @@
+{
+  "cal": "CAL-FWER-α",
+  "status": "PILOT",
+  "params": {
+    "nsim": 20000,
+    "fam": [
+      2,
+      4,
+      3,
+      2
+    ],
+    "alpha": 0.05,
+    "dep": "corr",
+    "seed": 20261207,
+    "totalTests": 11
+  },
+  "results": [
+    {
+      "fwer": 0.04745,
+      "seMc": 0.0015411035007422442,
+      "ok": true
+    }
+  ],
+  "verdict": "PILOT-STABLE",
+  "segment": "C",
+  "worlds": [
+    "C-0001",
+    "C-0002",
+    "C-0003",
+    "C-0004",
+    "C-0005",
+    "C-0006",
+    "C-0007",
+    "C-0008",
+    "C-0009",
+    "C-0010",
+    "C-0011",
+    "C-0012",
+    "C-0013",
+    "C-0014",
+    "C-0015",
+    "C-0016",
+    "C-0017",
+    "C-0018",
+    "C-0019",
+    "C-0020",
+    "C-0021",
+    "C-0022",
+    "C-0023",
+    "C-0024",
+    "C-0025",
+    "C-0026",
+    "C-0027",
+    "C-0028",
+    "C-0029",
+    "C-0030",
+    "C-0031",
+    "C-0032",
+    "C-0033",
+    "C-0034",
+    "C-0035",
+    "C-0036",
+    "C-0037",
+    "C-0038",
+    "C-0039",
+    "C-0040"
+  ],
+  "content_sha256": "9f801120d18183e6fe2cf393750ea3c9608d449c0aef5c6b67cc82027b8aabd9",
+  "meta": {
+    "protocol": "docs/redesign/18-CAL-PHASE-A-主路.md",
+    "mode": "pilot",
+    "program_sha256": "6d5f0f90603ab9af733d4b7cea1bcf0d5a6a0d1abdfebc354e7e7bd89d6cff6e",
+    "rng_sha256": "a4a3d76d260a4a4ca69050ed899e4fe864abfb0f9d7c238891818017ae999b4b",
+    "seg_sha256": "fbed7e72483538a5329d35a2dcbeebbc57d8715401895592445c6ea77063db31",
+    "ran_at_utc": "2026-12-04T00:31:49.433Z",
+    "wall_ms": 169738
+  }
+}

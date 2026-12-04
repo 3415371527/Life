@@ -1,0 +1,41 @@
+{
+  "ticks": 300,
+  "full": {
+    "alive": 1,
+    "e": 516.6643996236804,
+    "hash": 9289996060445920000,
+    "brain_cost": 1.02303515625
+  },
+  "no_sense_to_brain": {
+    "alive": 1,
+    "e": 516.5040871236805,
+    "hash": 15570478674504580000,
+    "brain_cost": 1.0695937499999992
+  },
+  "no_brain_to_body": {
+    "alive": 1,
+    "e": 515.7999464986806,
+    "hash": 13761564222447667000,
+    "brain_cost": 1.0732070312500046
+  },
+  "sense_ablation_changes_trace": true,
+  "motor_ablation_changes_trace": true,
+  "segment": "C",
+  "worlds": [
+    "C-80001",
+    "C-80002",
+    "C-80003"
+  ],
+  "cal": [
+    "GATE2-PROBE"
+  ],
+  "status": "PILOT",
+  "source": "crates/redesign-sim --bin gate2_probe (v2: P0-1/P0-2/P1-4 已修)",
+  "note": "探针，不是判定。v2 已修守恒账/延迟分层/计数器RNG；消融 surrogate 仍不满足分布匹配（P0-3 backlog）。",
+  "known_gaps": [
+    "消融 surrogate 不匹配通道相关/ACF",
+    "goal 是手植 sin 投影",
+    "单 agent",
+    "无「性质」定义"
+  ]
+}

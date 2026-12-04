@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "frozen_at": "2026-12-04",
+  "note": "AGENTS.md T0 2f 的数值来源唯一台账。任何进入判据/门/统计公式的数值必须在此有一行。没有来源行的数值不得进入承重结论。",
+  "schema": [
+    "id",
+    "value",
+    "source",
+    "code_ref",
+    "two_path",
+    "status"
+  ],
+  "constants": [
+    {
+      "id": "ALPHA",
+      "value": 0.05,
+      "source": "v6 GATE-05-L2「族总 α = 0.05（双侧）」",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:20",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-MAXT-R.EPS_Q",
+      "value": 0.01,
+      "source": "主路：q 分位 MCSE 由尾部概率判据替代（codex 详版要求尾部 99% CI ⊆ [α±δ_MC]），EPS_Q 仅作参考量",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:34",
+      "two_path": "DIVERGENT",
+      "status": "SUPERSEDED-BY-TAIL-CRITERION"
+    },
+    {
+      "id": "CAL-MAXT-R.EPS_P",
+      "value": 0.0005,
+      "source": "AGENTS 2f 取严：codex 详版 cal-fix-codex.out:92,98 δ_MC=α/100=0.0005",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:34",
+      "two_path": "consistent",
+      "status": "AGREED",
+      "strict_rule": "AGENTS 2f：两路冲突默认取严 ⇒ 未裁定前按 0.0005 执行；0.01 属违规放宽",
+      "note": "已按 AGENTS 2f 取严值；代价：R≥360000 超出 R_MAX=100000 ⇒ 该 CAL 必然 NOT-ESTIMABLE（资源上限内不可识别）。这是诚实结论，不是降门。"
+    },
+    {
+      "id": "CAL-MAXT-R.R_MAX",
+      "value": 3000000,
+      "source": "人类令 2026-12-04「提高 R_MAX」；取 2·R_MIN=2,521,262 的向上档 3e6（2R 复验需 2R_MAX）",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:35",
+      "two_path": "single-path",
+      "status": "AGREED-BY-HUMAN",
+      "note": "100000 < 360000 ⇒ 取严后必然触发资源上限 NOT-ESTIMABLE"
+    },
+    {
+      "id": "CAL-MI-M.H_TOL",
+      "value": 0.05,
+      "source": "codex 要求 5%/10% 只作硬上限；本值即硬上限，非自适应容差",
+      "code_ref": "docs/redesign/cal/cal-mi.mjs:PLAN.hHardCap",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-MI-M.SE_TOL",
+      "value": 0.1,
+      "source": "主路取值。同上，codex 要求删除",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:25",
+      "two_path": "DIVERGENT",
+      "status": "DEPRECATED",
+      "note": "v4 删除：SE 不再作容差，改由同时 99% CI 判据承担"
+    },
+    {
+      "id": "CAL-MI-M.REF_M",
+      "value": 128,
+      "source": "codex 只要求 M_j=M0·2^j 预注册序列，未给 M0/J；主路选 M0=2,J=6（⇒2..128）。属主路在约束内自选，非两路一致。",
+      "code_ref": "docs/redesign/cal/cal-mi.mjs:PLAN.Mmax",
+      "two_path": "single-path",
+      "status": "CHOSEN-WITHIN-CODEX-CONSTRAINT"
+    },
+    {
+      "id": "CAL-MI-M.N_REP",
+      "value": 16,
+      "source": "codex 详版 cal-fix-codex.out:66「固定使用 K=16 个独立重复流」",
+      "code_ref": "docs/redesign/cal/cal-mi.mjs:PLAN.K",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-MI-M.MIN_REF_GAP",
+      "value": 50,
+      "source": "主路取值；codex 未给",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:25",
+      "two_path": "single-path",
+      "status": "DEPRECATED",
+      "note": "v4 删除：由 M 序列 + 同时 CI 判据替代"
+    },
+    {
+      "id": "CAL-MI-M.COVER_MIN",
+      "value": 0.93,
+      "source": "1−α−δ_cov = 0.95−0.02；δ_cov 见 COVER_MARGIN",
+      "code_ref": "docs/redesign/cal/cal-mi.mjs:PLAN.coverFloor",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-MAXT-R.FWER_TOL",
+      "value": 0.01,
+      "source": "主路取值（v1 遗留，v3 判据已不用此容差作主判据）",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:32",
+      "two_path": "single-path",
+      "status": "DEPRECATED"
+    },
+    {
+      "id": "CAL-MAXT-R.POWER_MIN",
+      "value": 0.8,
+      "source": "主路取值（仅报告，不作 R 前提；codex 同意移出）",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:32",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-FWER-α.FAM",
+      "value": [
+        2,
+        4,
+        3,
+        2
+      ],
+      "source": "v6 GATE-04 家族分配表",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:35",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-FWER-α.NSIM",
+      "value": 2000000,
+      "source": "codex 只要求每世界 N≥90；主路实测 N=90 分辨率不足（x=5 即 U=0.065），选 N=2e6。属主路在约束内自选，非两路一致。",
+      "code_ref": "docs/redesign/cal/cal-fwer.mjs:main",
+      "two_path": "single-path",
+      "status": "CHOSEN-WITHIN-CODEX-CONSTRAINT"
+    },
+    {
+      "id": "CAL-MAXT-R.DELTA_MC",
+      "value": 0.0005,
+      "source": "codex 详版 cal-fix-codex.out:92 δ_MC=α/100",
+      "code_ref": "docs/redesign/cal/cal-stat.mjs:34",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-MAXT-R.R_MIN",
+      "value": 1260631,
+      "source": "取严：max(2α(1−2α)/δ²=360001, z99²α(1−α)/δ²=1260631)",
+      "code_ref": "docs/redesign/cal/cal-maxt.mjs:32",
+      "two_path": "consistent",
+      "status": "AGREED"
+    },
+    {
+      "id": "CAL-MI-M.COVER_MARGIN",
+      "value": 0.02,
+      "source": "codex mi-margin.out：判据「CI 下界≥1−α」在正确校准下通过概率仅 0.5%，不可达；建议非劣界 δ_cov=0.02 起步",
+      "code_ref": "docs/redesign/cal/cal-mi.mjs:PLAN.coverMargin",
+      "two_path": "consistent",
+      "status": "AGREED-PENDING-FORMAL",
+      "note": "取严（0）⇒ MI-M 永远 NOT-ESTIMABLE；这是诚实但无信息的结论，须两路裁定 δ_cov"
+    }
+  ]
+}
