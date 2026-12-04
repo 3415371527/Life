@@ -208,7 +208,7 @@ function checkParams() {
       const newGates = new Map((newLock.gates || []).map((g) => [g.id, g]));
       // 迁移期：旧 lock 的 class 是「全硬编码 gate」的产物（不携带信息）
       // ⇒ 允许按 constants.json 的 class 重分类，但必须显式列出 GATE-RECLASSIFIED
-      const legacy = (oldLock.version || 0) < 3; // v3 起才是 class-aware lock；之前全标 gate 不携带信息
+      const legacy = (oldLock.version || 0) < 3 && (newLock.version || 0) === 3; // 迁移期仅限 v2→v3 一次
       const ledger = JSON.parse(fs.readFileSync(path.join(here, 'constants.json'), 'utf8')).constants;
       const ledgerById = new Map(ledger.map((c) => [c.id, c]));
       for (const [id, og] of oldGates) {
@@ -229,9 +229,10 @@ function checkParams() {
           problems.push(`GATE-CHANGED: ${id} direction ${og.direction} → ${ng.direction}`);
         }
       }
-      // version 单调性
-      if (!(newLock.version > oldLock.version)) {
-        problems.push(`LOCK-VERSION: ${newLock.version} 未大于 ${oldLock.version}（新增 gate 必须 +1）`);
+      // version 单调性：仅在 gate 集合变化时要求 +1（未变化则允许同版本）
+      const gateSetChanged = JSON.stringify((oldLock.gates||[]).map(g=>[g.id,g.value])) !== JSON.stringify((newLock.gates||[]).map(g=>[g.id,g.value]));
+      if (gateSetChanged && !(newLock.version > oldLock.version)) {
+        problems.push(`LOCK-VERSION: gate 集合变了但 version ${newLock.version} 未大于 ${oldLock.version}`);
       }
     }
   }
