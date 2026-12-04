@@ -157,6 +157,16 @@
       "two_path": "consistent",
       "status": "AGREED-PENDING-FORMAL",
       "note": "取严（0）⇒ MI-M 永远 NOT-ESTIMABLE；这是诚实但无信息的结论，须两路裁定 δ_cov"
+    },
+    {
+      "id": "CAL-MI-M.GAMMA",
+      "value": 0.02,
+      "source": "von Hippel 2018, Sociological Methods & Research, doi:10.1177/0049124117747303：M ≥ FMI·(1−γ)/γ；γ 为允许的效率损失",
+      "code_ref": "docs/redesign/cal/cal-mi.mjs:PLAN.gamma",
+      "two_path": "single-path",
+      "status": "PENDING-ARBITRATION",
+      "direction": "min",
+      "limits": "挡不住：FMI 需从 pilot 数据估，当前 judge() 未暴露 B/U"
     }
   ]
 }

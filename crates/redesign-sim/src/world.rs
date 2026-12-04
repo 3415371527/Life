@@ -166,6 +166,14 @@ impl Sim {
         field + bodies
     }
 
+    /// 重设守恒基准（清空/增删个体后必须调用，否则残差会带一个常量偏置）。
+    pub fn rebaseline(&mut self) {
+        self.e_store_0 = self.e_store_total();
+        self.e_in_total = 0.0;
+        self.e_out_total = 0.0;
+        self.records.clear();
+    }
+
     /// 推进一个 tick。返回本 tick 记录。
     pub fn step(&mut self) -> TickRecord {
         let n = self.cfg.grid * self.cfg.grid;

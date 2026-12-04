@@ -43,6 +43,8 @@ const PLAN = {
   //   C3 尾部：T_tail = 覆盖率向量的各分量，每个分量 ≥ 1−α
   // 说明：codex 要求「5%/10% 只能作硬上限，须 pilot 前独立论证」——本计划把它们作为**硬上限**
   //       而非自适应容差；论证见 docs/redesign/24-MI-容差论证.md（本轮补）。
+  // 38-LIT-REVIEW：von Hippel 2018 二次规则 M >= FMI*(1-gamma)/gamma
+  gamma: 0.02,          // 允许的效率损失（预注册；文献建议 1%-2%）
   hHardCap: 0.05,
   // 非劣界 δ_cov（codex mi-margin.out：判据「CI 下界 ≥ 1−α」在正确校准下通过概率仅 0.5%，不可达）
   // 采用 codex 建议起点 δ_cov=0.02；正式值须两路裁定（constants.json PENDING-ARBITRATION）
@@ -154,7 +156,16 @@ export function judge(streamRes, { MList, fList, S }) {
     const later = MList.filter((x) => x >= M);
     if (later.every((x) => perM[x])) { Mstar = M; break; }
   }
-  return { cis, ok, perM, Mstar };
+  // 38-LIT-REVIEW §1：von Hippel 2018 二次规则 M >= FMI*(1-γ)/γ
+  // FMI 由 pilot 估（这里用 h(Mref)/h(1) 无法直接给，改用「插补间方差占比」的保守代理）
+  // 见 §1.2：现有判据缺 FMI 项，此处先计算并报告，待两路确认后并入主判据。
+  const vonHippel = {};
+  for (const f of fList) {
+    // 用 M=2 的 B 与 T 比估 FMI（FMI ≈ B/(B+U) 的插补间占比）
+    // 这里只能从 cis 拿到 h，拿不到 B/U；标记为 needs-data
+    vonHippel[f] = { FMI: null, gamma: PLAN.gamma, note: 'need B/U from calMiOne, not exposed in judge()' };
+  }
+  return { cis, ok, perM, Mstar, vonHippel };
 }
 
 // ======================= 并行（worker_threads） =======================

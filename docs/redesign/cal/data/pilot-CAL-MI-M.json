@@ -10021,6 +10021,7 @@
       0.25,
       0.4
     ],
+    "gamma": 0.02,
     "hHardCap": 0.05,
     "coverMargin": 0.02,
     "coverFloor": 0.9299999999999999,
@@ -10032,7 +10033,7 @@
     "seedBase": 20261210,
     "z99": 2.5758293035489004
   },
-  "plan_sha256": "787f51d6b77a76b697e58a568a7afd0492b736054fa031e67c75228581f8175d",
+  "plan_sha256": "e1e94dd24a8324313bb8d7b70f7b27d87cac7d7200354c158437cdc48e53517c",
   "MList": [
     2,
     4,
@@ -10357,7 +10358,7 @@
     "128": true
   },
   "Mstar": 16,
-  "wall_ms": 1178,
-  "content_sha256": "6afb762eadc60b53a46d1165115719b053a98f317175be8c346d71a4315a3a23",
+  "wall_ms": 1202,
+  "content_sha256": "d8bf1f6fa60b6a231f52918cc90ff8dd68fc4dc3b4cfdfdaca37945d286eae1a",
   "verdict": "PILOT-STABLE"
 }

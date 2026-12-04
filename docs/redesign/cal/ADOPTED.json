@@ -21,6 +21,16 @@
       "merged_by": "3415371527",
       "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
       "note": "PR #3：首条 ADOPTED 记录入库；lock 未变（3cbbe4ac）"
+    },
+    {
+      "id": "A-0003",
+      "commit": "2ecc9147619c32436c8d7d6f5350e404f5a1dc3d",
+      "commit_short": "2ecc914",
+      "pr": 4,
+      "merged_at": "2026-12-04T04:55:52Z",
+      "merged_by": "3415371527",
+      "lock_sha256": "3cbbe4ac580d95b613fe261a48199985828d70cddb99ac41cfa3e8a91170729e",
+      "note": "PR #4：A-0002 + chain-verify.mjs 入库；lock 未变"
     }
   ]
 }

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/cellflesh-types", "crates/cellflesh-substrate", "crates/cellflesh-harness"]
+members = [".", "crates/cellflesh-types", "crates/cellflesh-substrate", "crates/cellflesh-harness", "crates/redesign-sim"]
 resolver = "2"
 
 [package]
