@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "每条记录 = 上一个已合入 main 的 merge commit。写入本文件的 commit 尚未被采纳（无自引用）。引导阶段：lock 尚未入库到任何已采纳 commit，记录暂空。",
+  "adopted": []
+}

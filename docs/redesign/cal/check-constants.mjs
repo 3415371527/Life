@@ -12,9 +12,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(here, '../../..');
 const LEDGER = path.join(here, 'constants.json');
 const CODE = path.join(here, 'cal-stat.mjs');
 
@@ -148,10 +151,77 @@ export function check({ strict = false, mutate = false } = {}) {
   return { problems, pending };
 }
 
+// ---------- 2c 的 --params：ADOPTED 基线校验（AGENTS v14） ----------
+function gitOk(args) {
+  try {
+    execFileSync('git', args, { cwd: REPO_ROOT, stdio: 'pipe' });
+    return true;
+  } catch { return false; }
+}
+function gitOut(args) {
+  try { return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).trim(); }
+  catch { return null; }
+}
+function checkParams() {
+  const problems = [];
+  const adoptedPath = path.join(here, 'ADOPTED.json');
+  const lockPath = path.join(here, 'constants.lock.json');
+  if (!fs.existsSync(adoptedPath)) { problems.push('ADOPTED.json 不存在'); return problems; }
+  if (!fs.existsSync(lockPath)) { problems.push('constants.lock.json 不存在'); return problems; }
+  const adopted = JSON.parse(fs.readFileSync(adoptedPath, 'utf8'));
+  const last = (adopted.adopted || []).at(-1);
+  // 空记录 = 尚无采纳（引导阶段合法）；非空则必须通过校验
+  if (!last) { return []; }
+
+  // ① ADOPTED.commit 必须是 HEAD 的祖先（无自引用 + 已合入 main）
+  if (!gitOk(['merge-base', '--is-ancestor', last.commit, 'HEAD'])) {
+    problems.push(`ADOPTED.commit ${last.commit.slice(0, 8)} 不是 HEAD 的祖先（未合入或自引用）`);
+  }
+  // ② 该 commit 里的 constants.lock.json sha256 必须等于 ADOPTED.lock_sha256
+  const lockInCommit = gitOut(['show', `${last.commit}:docs/redesign/cal/constants.lock.json`]);
+  if (lockInCommit === null) {
+    problems.push(`commit ${last.commit.slice(0, 8)} 里没有 constants.lock.json`);
+  } else {
+    const sha = crypto.createHash('sha256').update(lockInCommit + '\n').digest('hex');
+    // git show 会规范化行尾；用原始 blob 更准
+    const raw = (() => {
+      try {
+        return execFileSync('git', ['cat-file', 'blob', `${last.commit}:docs/redesign/cal/constants.lock.json`], { cwd: REPO_ROOT, stdio: ['pipe','pipe','pipe'] });
+      } catch { return null; }
+    })();
+    const shaRaw = raw ? crypto.createHash('sha256').update(raw).digest('hex') : sha;
+    if (shaRaw !== last.lock_sha256) {
+      problems.push(`commit 的 lock sha256=${shaRaw.slice(0, 12)} != ADOPTED.lock_sha256=${last.lock_sha256.slice(0, 12)}`);
+    }
+  }
+  // ③ 当前工作树 lock 必须与 ADOPTED.lock_sha256 一致（防同次改锁）
+  const curRaw = fs.readFileSync(lockPath);
+  const curSha = crypto.createHash('sha256').update(curRaw).digest('hex');
+  if (curSha !== last.lock_sha256) {
+    // 如果 lock 与 ADOPTED 在同一未提交/同 commit 内被改 ⇒ LOCK-TAMPERED
+    const lockChanged = gitOut(['status', '--porcelain', '--', 'docs/redesign/cal/constants.lock.json']);
+    problems.push(`LOCK-TAMPERED: 当前 lock sha256=${curSha.slice(0, 12)} != ADOPTED.lock_sha256=${last.lock_sha256.slice(0, 12)}${lockChanged ? '（工作区已改）' : ''}`);
+  }
+  return problems;
+}
+
 function main() {
   const args = process.argv.slice(2);
   const mutate = args.includes('--mutate');
   const strict = args.includes('--strict');
+  const params = args.includes('--params');
+
+  if (params) {
+    const p = checkParams();
+    if (p.length) {
+      for (const x of p) console.log('PARAMS-FAIL:', x);
+      console.log(`PARAMS-CHECK FAIL problems=${p.length}`);
+      process.exit(1);
+    }
+    console.log('PARAMS-CHECK PASS');
+    process.exit(0);
+  }
+
   const { problems, pending } = check({ strict, mutate });
 
   if (mutate) {

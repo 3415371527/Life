@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "frozen_at": "2026-12-04",
+  "note": "门限集合与门限值的冻结快照。check-constants.mjs --params 与 ADOPTED.json 的 commit 中此文件逐值对账。",
+  "gates": [
+    {
+      "id": "ALPHA",
+      "value": 0.05,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MAXT-R.EPS_Q",
+      "value": 0.01,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MAXT-R.EPS_P",
+      "value": 0.0005,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MAXT-R.R_MAX",
+      "value": 3000000,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MI-M.H_TOL",
+      "value": 0.05,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MI-M.REF_M",
+      "value": 128,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MI-M.N_REP",
+      "value": 16,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MI-M.COVER_MIN",
+      "value": 0.93,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MAXT-R.POWER_MIN",
+      "value": 0.8,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-FWER-α.FAM",
+      "value": [
+        2,
+        4,
+        3,
+        2
+      ],
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-FWER-α.NSIM",
+      "value": 2000000,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MAXT-R.DELTA_MC",
+      "value": 0.0005,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MAXT-R.R_MIN",
+      "value": 1260631,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    },
+    {
+      "id": "CAL-MI-M.COVER_MARGIN",
+      "value": 0.02,
+      "direction": null,
+      "class": "gate",
+      "limits": "(待补)"
+    }
+  ]
+}
