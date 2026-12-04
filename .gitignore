@@ -26,3 +26,7 @@ web/shiguang/live-memory.json
 minecraft/server/ops.json
 minecraft/server/usercache.json
 minecraft/bot/her-state.json
+web/shiguang/
+web/ref-shiguang/
+web/memory-galaxy.html
+web/shots/shiguang*.png
